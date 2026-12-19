@@ -1,0 +1,106 @@
+import secrets
+import time
+from urllib.parse import parse_qs, urlparse
+
+from fastmcp.server.auth.providers.in_memory import InMemoryOAuthProvider
+from imap_tools import MailBox, MailboxLoginError
+from mcp.server.auth.provider import AuthorizationCode, RefreshToken
+from mcp.server.auth.settings import ClientRegistrationOptions
+from mcp.shared.auth import OAuthClientInformationFull
+
+from mcp_zimbra.config import IMAP_HOST, REQUEST_TTL_SECONDS
+
+
+class ZimbraAuth(InMemoryOAuthProvider):
+
+    def __init__(self, base_url="http://localhost:8000"):
+        super().__init__(
+            base_url=base_url,
+            client_registration_options=ClientRegistrationOptions(enabled=True),
+        )
+        self.pending = {}   # rid -> (client, params, expires_at)
+        self.accounts = {} # code or token -> (email, password)
+
+    async def authorize(self, client, params):
+        """Store the authorization request and return the login page URL."""
+        now = time.time()
+
+        # Drop expired requests so the registry does not grow forever
+        self.pending = {
+            rid: request
+            for rid, request in self.pending.items()
+            if request[2] > now
+        }
+
+        rid = secrets.token_urlsafe(32)
+        self.pending[rid] = (client, params, now + REQUEST_TTL_SECONDS)
+
+        base_url = str(self.base_url).rstrip("/")
+        return f"{base_url}/login?rid={rid}"
+
+
+    async def complete_authorization(self, rid, account):
+        """Create the authorization code once the credentials are verified.
+
+        Returns the URL that redirects the user back to the assistant.
+        """
+        request = self.pending.pop(rid, None)  # single use
+        if request is None or request[2] < time.time():
+            raise ValueError("Unknown or expired authorization request")
+
+        client, params, _ = request
+
+        # The parent class creates the code, stores the PKCE challenge,
+        # and builds the redirect URL (with `code` and `state`)
+        redirect_url = await super().authorize(client, params)
+
+        code = parse_qs(urlparse(redirect_url).query)["code"][0]
+        self.accounts[code] = account  # (email, password)
+
+        return redirect_url
+        
+    async def exchange_authorization_code(self, client:OAuthClientInformationFull, authorization_code:AuthorizationCode):
+        """Exchange the authorization code for access and refresh tokens."""
+        # The parent validates the code (client, expiry) and creates the tokens
+        token = await super().exchange_authorization_code(client, authorization_code)
+
+        # The code is single use: remove it from our registry as well
+        account = self.accounts.pop(authorization_code.code, None)
+        if account is None:
+            raise ValueError("No account is linked to this authorization code")
+
+        self._link_tokens(account, token)
+        return token
+
+    def _link_tokens(self, account:dict, token):
+        """Link both tokens to the mailbox they give access to."""
+        self.accounts[token.access_token] = account
+        if token.refresh_token:
+            self.accounts[token.refresh_token] = account
+
+    async def exchange_refresh_token(
+        self,
+        client: OAuthClientInformationFull,
+        refresh_token: RefreshToken,
+        scopes: list[str],
+    ):
+        """Issue new tokens and link them to the same mailbox."""
+        # The parent validates the refresh token and creates the new tokens
+        token = await super().exchange_refresh_token(client, refresh_token, scopes)
+
+        account = self.accounts.pop(refresh_token.token, None)
+        if account is None:
+            raise ValueError("No account is linked to this refresh token")
+
+        self._link_tokens(account, token)
+        return token
+
+
+def verify_credentials(email, password) -> bool:
+    """Return True if OVH Accept this email and password via IMAP """ 
+    try :
+        with MailBox(host=IMAP_HOST,timeout=10).login(email,password):
+            return True
+    except MailboxLoginError:
+        return False
+

@@ -1,0 +1,78 @@
+import html
+import os
+import time
+
+from dotenv import load_dotenv
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import HTMLResponse, RedirectResponse
+
+from mcp_zimbra.auth import ZimbraAuth, verify_credentials
+
+load_dotenv()
+
+auth = ZimbraAuth(base_url=os.getenv("BASE_URL", "http://localhost:8000"))
+
+
+def _render_form(rid: str, redirect_uri: str, error: str = "") -> str:
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Zimbra login</title></head>
+<body>
+  <h2>Connect your OVHcloud Zimbra mailbox</h2>
+  <p>This is an independent service, not affiliated with OVHcloud or Zimbra.</p>
+  <p>Access requested by: {html.escape(redirect_uri)}</p>
+  <p style="color:red">{html.escape(error)}</p>
+  <form method="post" action="/login">
+    <input type="hidden" name="rid" value="{html.escape(rid)}">
+    <p><label>Email <input type="email" name="email" required></label></p>
+    <p><label>Password <input type="password" name="password" required></label></p>
+    <button type="submit">Authorize</button>
+  </form>
+</body></html>"""
+
+
+async def login_page(request):
+    form = await request.form() if request.method == "POST" else {}
+    rid = str(form.get("rid") or request.query_params.get("rid", ""))
+
+    pending = auth.pending.get(rid)
+    if pending is None or pending[2] < time.time():
+        return HTMLResponse(
+            "This login request has expired. Please start again from your assistant.",
+            status_code=400,
+        )
+    redirect_uri = str(pending[1].redirect_uri)
+
+    if request.method != "POST":
+        return HTMLResponse(_render_form(rid, redirect_uri))
+
+    email = str(form.get("email", ""))
+    password = str(form.get("password", ""))
+
+    try:
+        valid = await run_in_threadpool(verify_credentials, email, password)
+    except Exception as exc:
+        return HTMLResponse(
+            _render_form(rid, redirect_uri, f"Mail server unreachable {exc}, try again."),
+            status_code=503,
+        )
+
+    if not valid:
+        return HTMLResponse(
+            _render_form(rid, redirect_uri, "Invalid email or password.")
+        )
+
+    redirect_url = await auth.complete_authorization(rid, (email, password))
+    return RedirectResponse(redirect_url, status_code=302)
+
+
+import asyncio
+
+from fastmcp import Client
+
+
+async def main():
+    async with Client("http://localhost:8000/mcp", auth="oauth") as client:
+        print(await client.list_tools())
+
+
+asyncio.run(main())

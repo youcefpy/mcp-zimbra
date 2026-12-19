@@ -1,0 +1,135 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+from imap_tools import MailBox, MailboxLoginError
+from mcp.server.auth.provider import AuthorizationParams
+from mcp.shared.auth import OAuthClientInformationFull
+from starlette.applications import Starlette
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+from mcp_zimbra import auth as auth_module
+from mcp_zimbra.config import IMAP_HOST, IMAP_PASSWORD, IMAP_USER
+from mcp_zimbra.login import login_page
+
+ACCOUNT = ("user@example.com", "secret")
+
+
+@pytest.fixture
+def provider(monkeypatch):
+    instance = auth_module.ZimbraAuth()
+    monkeypatch.setattr(auth_module, "auth", instance, raising=False)
+    return instance
+
+
+@pytest.fixture
+def flow(provider):
+    client = OAuthClientInformationFull(
+        client_id="test-client", redirect_uris=["http://localhost/callback"]
+    )
+    params = AuthorizationParams(
+        state="abc",
+        scopes=[],
+        code_challenge="challenge",
+        redirect_uri="http://localhost/callback",
+        redirect_uri_provided_explicitly=True,
+    )
+    asyncio.run(provider.register_client(client))
+    url = asyncio.run(provider.authorize(client, params))
+    return client, url.split("rid=")[1]
+
+
+
+
+
+def get_code(provider, rid):
+    url = asyncio.run(provider.complete_authorization(rid, ACCOUNT))
+    return url.split("code=")[1].split("&")[0]
+
+
+def exchange(provider, client, value):
+    code = asyncio.run(provider.load_authorization_code(client, value))
+    return asyncio.run(provider.exchange_authorization_code(client, code))
+
+
+def test_init(provider):
+    assert provider.pending == {}
+    assert provider.accounts == {}
+
+
+def test_authorize(provider, flow):
+    _, rid = flow
+    assert rid in provider.pending
+
+
+def test_complete_authorization(provider, flow):
+    _, rid = flow
+    value = get_code(provider, rid)
+    assert provider.accounts[value] == ACCOUNT
+    assert rid not in provider.pending
+
+
+def test_exchange_authorization_code(provider, flow):
+    client, rid = flow
+    value = get_code(provider, rid)
+    token = exchange(provider, client, value)
+    assert provider.accounts[token.access_token] == ACCOUNT
+    assert value not in provider.accounts
+
+
+def test_exchange_refresh_token(provider, flow):
+    client, rid = flow
+    token = exchange(provider, client, get_code(provider, rid))
+    refresh = asyncio.run(provider.load_refresh_token(client, token.refresh_token))
+    new = asyncio.run(provider.exchange_refresh_token(client, refresh, []))
+    assert provider.accounts[new.access_token] == ACCOUNT
+
+
+def test_link_tokens(provider):
+    token = SimpleNamespace(access_token="a", refresh_token="r")
+    provider._link_tokens(ACCOUNT, token)
+    assert provider.accounts == {"a": ACCOUNT, "r": ACCOUNT}
+
+
+def test_verify_credentials_success():
+    with patch.object(auth_module, "MailBox"):
+        assert auth_module.verify_credentials(*ACCOUNT) is True
+
+
+def test_verify_credentials_failure():
+    error = MailboxLoginError(("NO", []), "OK")
+    with patch.object(auth_module, "MailBox") as mailbox:
+        mailbox.return_value.login.side_effect = error
+        assert auth_module.verify_credentials(*ACCOUNT) is False
+
+
+@pytest.mark.parametrize("valid, status", [(True, 302), (False, 200)])
+def test_login_page(provider, flow, valid, status):
+    _, rid = flow
+    app = Starlette(routes=[
+        Route("/login", login_page, methods=["GET", "POST"])
+    ])
+    web = TestClient(app)
+    assert 'type="password"' in web.get(f"/login?rid={rid}").text
+
+    data = {"rid": rid, "email": ACCOUNT[0], "password": ACCOUNT[1]}
+    with patch.object(auth_module, "verify_credentials", return_value=valid):
+        response = web.post("/login", data=data, follow_redirects=False)
+    assert response.status_code == status
+
+
+
+@pytest.mark.skipif(
+    not(IMAP_USER and IMAP_PASSWORD),
+    reason="IMAP_USER and IMAP_PASSWORD are not set"
+)
+class TestLogin:
+    def test_connection_imap(self):
+        with MailBox(host=IMAP_HOST,timeout=10).login(str(IMAP_USER),str(IMAP_PASSWORD)) as mailbox:
+            assert mailbox.folder.exists("INBOX")
+
+    def test_connection_with_wrong_password(self):
+        with pytest.raises(MailboxLoginError):
+            MailBox(IMAP_HOST).login(str(IMAP_USER), "wrong-password")
