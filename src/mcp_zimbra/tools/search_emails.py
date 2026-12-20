@@ -1,25 +1,10 @@
 from datetime import date
 from typing import Any
 
-from fastmcp.server.dependencies import get_access_token
 from imap_tools import AND, MailBox
 
-from mcp_zimbra.config import IMAP_HOST
-from mcp_zimbra.login import auth
-
-MAX_LIMIT = 50
-
-
-def _get_credentials() -> tuple[str, str]:
-    """Return (email, password) of the user who owns the current access token."""
-    token = get_access_token()
-    if token is None:
-        raise PermissionError("Authentication required")
-
-    account = auth.accounts.get(token.token)
-    if account is None:
-        raise PermissionError("Unknown or expired token")
-    return account
+from mcp_zimbra.common import _get_credentials
+from mcp_zimbra.config import IMAP_HOST, MAX_LIMIT
 
 
 def search_emails(
@@ -64,13 +49,4 @@ def search_emails(
             for message in messages
         ]
 
-async def list_emails():
-    ...
 
-async def read_email():
-    ...
-async def create_draft():
-    ...
-
-async def send_email(to:str,object:str,subject):
-    ...

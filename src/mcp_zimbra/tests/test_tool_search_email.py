@@ -4,8 +4,9 @@ from unittest.mock import patch
 
 import pytest
 
-from mcp_zimbra import zimbra
+from mcp_zimbra import common
 from mcp_zimbra.login import auth
+from mcp_zimbra.tools import search_emails
 
 ACCOUNT = ("user@example.com", "secret")
 
@@ -23,7 +24,7 @@ def make_message(uid="1", subject="Hello"):
 def mailbox(monkeypatch):
     """Fake MailBox and a valid access token linked to ACCOUNT."""
     monkeypatch.setitem(auth.accounts, "valid-token", ACCOUNT)
-    with patch.object(zimbra, "get_access_token") as get_token, patch.object(zimbra, "MailBox") as mailbox_class:
+    with patch.object(common, "get_access_token") as get_token, patch.object(search_emails, "MailBox") as mailbox_class:
         get_token.return_value = SimpleNamespace(token="valid-token")
         box = mailbox_class.return_value.login.return_value.__enter__.return_value
         box.fetch.return_value = [make_message("42", "Invoice")]
@@ -31,7 +32,7 @@ def mailbox(monkeypatch):
 
 
 def test_returns_message_summaries(mailbox):
-    result = zimbra.search_emails(text="Bienvenue sur TopAchat")
+    result = search_emails.search_emails(text="Bienvenue sur TopAchat")
     assert result == [
         {
             "uid": "42",
@@ -43,29 +44,29 @@ def test_returns_message_summaries(mailbox):
 
 
 def test_logs_in_with_the_token_owner_credentials(mailbox):
-    zimbra.search_emails()
+    search_emails.search_emails()
     mailbox.cls.return_value.login.assert_called_once_with(*ACCOUNT)
 
 
 def test_does_not_mark_messages_as_read(mailbox):
-    zimbra.search_emails()
+    search_emails.search_emails()
     kwargs = mailbox.box.fetch.call_args.kwargs
     assert kwargs["mark_seen"] is False
     assert kwargs["headers_only"] is True
 
 
 def test_limit_is_capped_at_50(mailbox):
-    zimbra.search_emails(limit=500)
+    search_emails.search_emails(limit=500)
     assert mailbox.box.fetch.call_args.kwargs["limit"] == 50
 
 
 def test_unknown_token_is_rejected(mailbox):
     mailbox.get_token.return_value = SimpleNamespace(token="unknown")
     with pytest.raises(PermissionError):
-        zimbra.search_emails()
+        search_emails.search_emails()
 
 
 def test_missing_token_is_rejected(mailbox):
     mailbox.get_token.return_value = None
     with pytest.raises(PermissionError):
-        zimbra.search_emails()
+        search_emails.search_emails()

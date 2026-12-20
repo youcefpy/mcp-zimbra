@@ -7,11 +7,10 @@ from fastmcp import Client
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse
 
-from mcp_zimbra.auth import ZimbraAuth, verify_credentials
+from mcp_zimbra.auth import verify_credentials
+from mcp_zimbra.common import auth
 
 load_dotenv()
-
-auth = ZimbraAuth()
 
 
 def _render_form(rid: str, redirect_uri: str, error: str = "") -> str:
@@ -70,10 +69,12 @@ async def login_page(request):
 
 async def main():
     async with Client("http://localhost:8000/mcp", auth="oauth") as client:
-        result = await client.call_tool("search_emails", {"limit": 3})
-        print(result.data)
+        result_search_email = await client.call_tool("search_emails", {"limit": 3})
+        result_read_email = await client.call_tool("read_email", {"uid": "287"})
+        print(result_search_email.data)
+        print(result_read_email.data)
         # print(await client.list_tools())
 
 
-
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
