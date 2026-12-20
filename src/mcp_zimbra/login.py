@@ -69,11 +69,17 @@ async def login_page(request):
 
 async def main():
     async with Client("http://localhost:8000/mcp", auth="oauth") as client:
-        result_search_email = await client.call_tool("search_emails", {"limit": 3})
-        result_read_email = await client.call_tool("read_email", {"uid": "287"})
-        print(result_search_email.data)
-        print(result_read_email.data)
-        # print(await client.list_tools())
+        # result_search_email = await client.call_tool("search_emails", {"limit": 3})
+        # result_read_email = await client.call_tool("read_email", {"uid": "287"})
+        # print(result_search_email.data)
+        # print(result_read_email.data)
+        # # print(await client.list_tools())
+
+        result = await client.call_tool(
+            "create_draft",
+            {"to": "youcef.boutiche.dvp@gmail.com", "subject": "Draft test", "body": "Hello"},
+        )
+        print(result.data)
 
 
 if __name__ == "__main__":
