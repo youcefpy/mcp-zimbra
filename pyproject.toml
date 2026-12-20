@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "cryptography>=51.0.1",
     "dotenv>=0.9.9",
     "fastmcp[cli]>=4.2.10",
     "httpx[http2]>=0.29.0",

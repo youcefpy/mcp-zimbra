@@ -673,6 +673,7 @@ name = "mcp-zimbra"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "dotenv" },
     { name = "fastmcp" },
     { name = "httpx", extra = ["http2"] },
@@ -684,6 +685,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=51.0.1" },
     { name = "dotenv", specifier = ">=0.9.9" },
     { name = "fastmcp", extras = ["cli"], specifier = ">=4.2.10" },
     { name = "httpx", extras = ["http2"], specifier = ">=0.29.0" },

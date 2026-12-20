@@ -1,8 +1,9 @@
+import asyncio
 import html
-import os
 import time
 
 from dotenv import load_dotenv
+from fastmcp import Client
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse
 
@@ -10,7 +11,7 @@ from mcp_zimbra.auth import ZimbraAuth, verify_credentials
 
 load_dotenv()
 
-auth = ZimbraAuth(base_url=os.getenv("BASE_URL", "http://localhost:8000"))
+auth = ZimbraAuth()
 
 
 def _render_form(rid: str, redirect_uri: str, error: str = "") -> str:
@@ -65,14 +66,14 @@ async def login_page(request):
     return RedirectResponse(redirect_url, status_code=302)
 
 
-import asyncio
-
-from fastmcp import Client
 
 
 async def main():
     async with Client("http://localhost:8000/mcp", auth="oauth") as client:
-        print(await client.list_tools())
+        result = await client.call_tool("search_emails", {"limit": 3})
+        print(result.data)
+        # print(await client.list_tools())
+
 
 
 asyncio.run(main())

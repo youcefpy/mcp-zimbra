@@ -55,6 +55,10 @@ class ZimbraAuth(InMemoryOAuthProvider):
         redirect_url = await super().authorize(client, params)
 
         code = parse_qs(urlparse(redirect_url).query)["code"][0]
+        # encrypt password before send store it to account
+        # email, password = account
+
+
         self.accounts[code] = account  # (email, password)
 
         return redirect_url
