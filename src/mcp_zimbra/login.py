@@ -11,9 +11,13 @@ from starlette.responses import HTMLResponse, RedirectResponse
 
 from mcp_zimbra.auth import verify_credentials
 from mcp_zimbra.common import auth
+from mcp_zimbra.ratelimit import FailureLimiter
 
 load_dotenv()
 
+
+email_limiter = FailureLimiter(max_failures=5, window_seconds=15 * 60)
+ip_limiter = FailureLimiter(max_failures=20, window_seconds=15 * 60)
 
 def _render_form(rid: str, redirect_uri: str, error: str = "") -> str:
     return f"""<!doctype html>
@@ -50,6 +54,15 @@ async def login_page(request):
     email = str(form.get("email", ""))
     password = str(form.get("password", ""))
 
+    ip = request.client.host if request.client else "unknown"
+    email_key = email.strip().lower()
+
+    if email_limiter.is_blocked(email_key) or ip_limiter.is_blocked(ip):
+        return HTMLResponse(
+            _render_form(rid, redirect_uri, "Too many attempts. Try again later."),
+            status_code=429,
+        )
+
     try:
         valid = await run_in_threadpool(verify_credentials, email, password)
     except (MailboxLoginError, IMAP4.error, OSError):
@@ -59,11 +72,14 @@ async def login_page(request):
         )
 
     if not valid:
-        return HTMLResponse(
-            _render_form(rid, redirect_uri, "Invalid email or password.")
-        )
-
+        email_limiter.record_failure(email_key)
+        ip_limiter.record_failure(ip)
+        return HTMLResponse(_render_form(rid, redirect_uri, "Invalid email or password."))
+    
+    email_limiter.reset(email_key)
+    
     redirect_url = await auth.complete_authorization(rid, (email, password))
+
     return RedirectResponse(redirect_url, status_code=302)
 
 

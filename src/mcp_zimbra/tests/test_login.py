@@ -14,7 +14,7 @@ from mcp_zimbra import auth as auth_module
 from mcp_zimbra import login as login_module
 from mcp_zimbra.auth import ZimbraAuth
 from mcp_zimbra.config import ACCOUNT, IMAP_HOST, IMAP_PASSWORD, IMAP_USER
-from mcp_zimbra.login import login_page
+from mcp_zimbra.ratelimit import FailureLimiter
 
 
 @pytest.fixture
@@ -130,3 +130,25 @@ class TestLogin:
     def test_connection_with_wrong_password(self):
         with pytest.raises(MailboxLoginError):
             MailBox(IMAP_HOST).login(str(IMAP_USER), "wrong-password")
+
+@pytest.fixture(autouse=True)
+def fresh_limiters(monkeypatch):
+    monkeypatch.setattr(login_module, "email_limiter", FailureLimiter(5, 900))
+    monkeypatch.setattr(login_module, "ip_limiter", FailureLimiter(20, 900))
+
+
+def post_login(provider, flow, valid):
+    _, rid = flow
+    app = Starlette(routes=[Route("/login", login_module.login_page, methods=["GET", "POST"])])
+    web = TestClient(app)
+    data = {"rid": rid, "email": ACCOUNT[0], "password": "x"}
+    with patch.object(login_module, "verify_credentials", return_value=valid) as check:
+        responses = [web.post("/login", data=data, follow_redirects=False) for _ in range(6)]
+    return responses, check
+
+
+def test_too_many_failures_block_the_login(provider, flow):
+    responses, check = post_login(provider, flow, valid=False)
+    assert [r.status_code for r in responses[:5]] == [200] * 5
+    assert responses[5].status_code == 429
+    assert check.call_count == 5  # the 6th attempt never reaches OVH
