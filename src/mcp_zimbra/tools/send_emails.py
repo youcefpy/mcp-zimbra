@@ -25,10 +25,11 @@ from mcp_zimbra.config import (
     SMTP_HOST,
     SMTP_PORT,
 )
+from mcp_zimbra.ratelimit import SendLimiter
 from mcp_zimbra.tools.create_drafts import EMAIL_PATTERN
 
 logger = logging.getLogger(__name__)
-
+send_limiter = SendLimiter(max_failures=20, window_seconds=3600)
 
 def _send(email_address: str, password: str, message: EmailMessage) -> None:
     with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as server:
@@ -85,6 +86,8 @@ async def send_email(
         raise ValueError("The subject must be on a single line")
     
     email_address, password = _get_credentials()
+    if send_limiter.is_blocked(email_address):
+        raise RuntimeError("Hourly sending limit reached; try again later")
     
 
     preview = body if len(body) <= PREVIEW_CHARS else body[:PREVIEW_CHARS] + "..."
@@ -153,4 +156,5 @@ async def send_email(
             content, maintype=maintype, subtype=subtype, filename=filename
         )
     await asyncio.to_thread(_send, email_address, password, message)
+    send_limiter.record_send(email_address)
     return {"status": "sent", "to": to, "subject": subject}

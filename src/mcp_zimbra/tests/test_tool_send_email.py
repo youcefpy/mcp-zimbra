@@ -14,6 +14,7 @@ from mcp_zimbra import common
 from mcp_zimbra.config import ACCOUNT, MPMCP
 from mcp_zimbra.crypto import encrypt
 from mcp_zimbra.login import auth
+from mcp_zimbra.ratelimit import SendLimiter
 from mcp_zimbra.tools import send_emails
 
 
@@ -161,3 +162,46 @@ def test_modern_email_changed_after_confirmation_is_refused(smtp):
     with pytest.raises(ValueError, match="changed"):
         run(ctx, body="A different body")
     smtp.server.send_message.assert_not_called()
+
+
+
+@pytest.fixture(autouse=True)
+def fresh_send_limiter(monkeypatch):
+    monkeypatch.setattr(send_emails, "send_limiter", SendLimiter(3, 3600))
+
+
+def test_blocked_after_the_hourly_limit(smtp):
+    for _ in range(3):
+        assert run(make_ctx())["status"] == "sent"
+    ctx = make_ctx()
+    with pytest.raises(RuntimeError, match="limit"):
+        run(ctx)
+    ctx.elicit.assert_not_called()  # the user is not even asked
+    assert smtp.server.send_message.call_count == 3
+
+
+def test_cancelled_emails_do_not_count(smtp):
+    for _ in range(5):
+        assert run(make_ctx("decline"))["status"] == "cancelled"
+    assert run(make_ctx())["status"] == "sent"
+
+
+def test_failed_smtp_does_not_count(smtp):
+    smtp.server.send_message.side_effect = [OSError("smtp down"), None]
+    for _ in range(3):  # three failures would block if they counted
+        with pytest.raises(OSError):
+            run(make_ctx())
+        smtp.server.send_message.side_effect = [OSError("smtp down"), None]
+    smtp.server.send_message.side_effect = None
+    assert run(make_ctx())["status"] == "sent"
+
+
+def test_limit_is_per_mailbox(smtp, monkeypatch):
+    monkeypatch.setitem(
+        auth.accounts, "other-token", ("other@example.com", encrypt("secret2"))
+    )
+    for _ in range(3):
+        run(make_ctx())
+
+    smtp.get_token.return_value = SimpleNamespace(token="other-token")
+    assert run(make_ctx())["status"] == "sent"

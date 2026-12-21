@@ -35,3 +35,8 @@ class FailureLimiter:
 
     def reset(self, key: str) -> None:
         self.failures.pop(key, None)
+
+class SendLimiter(FailureLimiter):
+    """Same sliding window as FailureLimiter, but it counts sent emails."""
+
+    record_send = FailureLimiter.record_failure
