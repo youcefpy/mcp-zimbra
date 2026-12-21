@@ -3,7 +3,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from mcp.types import InputRequiredResult
+from fastmcp.server.elicitation import (
+    AcceptedElicitation,
+    CancelledElicitation,
+    DeclinedElicitation,
+)
+from mcp.types import ElicitResult, InputRequiredResult
 
 from mcp_zimbra import common
 from mcp_zimbra.login import auth
@@ -22,8 +27,17 @@ def make_ctx(action="accept", data="Send", version="2025-11-25",
     ctx.request_context.protocol_version = version
     ctx.input_responses = responses
     ctx.request_state = state
-    ctx.elicit = AsyncMock(return_value=SimpleNamespace(action=action, data=data))
+    results = {
+        "accept": AcceptedElicitation(data=data),
+        "decline": DeclinedElicitation(),
+        "cancel": CancelledElicitation(),
+    }
+    ctx.elicit = AsyncMock(return_value=results[action])
     return ctx
+
+
+def answer(choice="Send", action="accept"):
+    return {"confirm": ElicitResult(action=action, content={"choice": choice})}
 
 
 @pytest.fixture
@@ -115,11 +129,6 @@ def test_invalid_attachment_is_rejected_before_asking(smtp):
             )
         )
     ctx.elicit.assert_not_called()
-
-
-def answer(choice="Send", action="accept"):
-    return {"confirm": SimpleNamespace(action=action, content={"choice": choice})}
-
 
 def test_modern_first_round_asks_and_sends_nothing(smtp):
     result = run(make_ctx(version=MODERN))
