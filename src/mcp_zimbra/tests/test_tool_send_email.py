@@ -1,0 +1,112 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from mcp_zimbra import common
+from mcp_zimbra.login import auth
+from mcp_zimbra.tools import send_emails
+
+ACCOUNT = ("user@example.com", "secret")
+
+
+def run(ctx, to="bob@example.com", subject="Hello", body="Hi Bob"):
+    return asyncio.run(send_emails.send_email(to, subject, body, ctx))
+
+
+def make_ctx(action="accept", data="Send"):
+    ctx = MagicMock()
+    ctx.elicit = AsyncMock(return_value=SimpleNamespace(action=action, data=data))
+    return ctx
+
+
+@pytest.fixture
+def smtp(monkeypatch):
+    monkeypatch.setitem(auth.accounts, "valid-token", ACCOUNT)
+    with patch.object(common, "get_access_token") as get_token, \
+         patch.object(send_emails.smtplib, "SMTP_SSL") as smtp_class:
+        get_token.return_value = SimpleNamespace(token="valid-token")
+        server = smtp_class.return_value.__enter__.return_value
+        yield SimpleNamespace(cls=smtp_class, server=server, get_token=get_token)
+
+
+def test_sends_after_the_user_accepts(smtp):
+    ctx = make_ctx("accept")
+    result = run(ctx)
+    smtp.server.login.assert_called_once_with(*ACCOUNT)
+    smtp.server.send_message.assert_called_once()
+    assert result["status"] == "sent"
+
+
+def test_message_content(smtp):
+    run(make_ctx())
+    message = smtp.server.send_message.call_args.args[0]
+    assert message["From"] == ACCOUNT[0]
+    assert message["To"] == "bob@example.com"
+    assert message["Subject"] == "Hello"
+    assert "Hi Bob" in message.get_content()
+
+
+def test_confirmation_shows_recipient_subject_and_body(smtp):
+    ctx = make_ctx()
+    run(ctx)
+    text = ctx.elicit.call_args.args[0]
+    assert "bob@example.com" in text and "Hello" in text and "Hi Bob" in text
+
+
+@pytest.mark.parametrize("action", ["decline", "cancel"])
+def test_nothing_is_sent_when_the_user_refuses(smtp, action):
+    result = run(make_ctx(action))
+    smtp.server.send_message.assert_not_called()
+    assert result["status"] == "cancelled"
+
+
+def test_nothing_is_sent_when_confirmation_is_not_supported(smtp):
+    ctx = make_ctx()
+    ctx.elicit.side_effect = RuntimeError("elicitation not supported")
+    with pytest.raises(RuntimeError, match="confirmation"):
+        run(ctx)
+    smtp.server.send_message.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "bad_to", ["", "not-an-email", "a@b.com\nBcc: x@y.com", "a@b.com, c@d.com"]
+)
+def test_invalid_recipient_is_rejected_before_asking(smtp, bad_to):
+    ctx = make_ctx()
+    with pytest.raises(ValueError):
+        run(ctx, to=bad_to)
+    ctx.elicit.assert_not_called()
+    smtp.cls.assert_not_called()
+
+
+def test_newline_in_subject_is_rejected(smtp):
+    with pytest.raises(ValueError):
+        run(make_ctx(), subject="Hi\nBcc: x@y.com")
+    smtp.cls.assert_not_called()
+
+
+def test_unknown_token_is_rejected(smtp):
+    smtp.get_token.return_value = SimpleNamespace(token="unknown")
+    ctx = make_ctx()
+    with pytest.raises(PermissionError):
+        run(ctx)
+    ctx.elicit.assert_not_called()
+
+
+def test_missing_token_is_rejected(smtp):
+    smtp.get_token.return_value = None
+    with pytest.raises(PermissionError):
+        run(make_ctx())
+
+def test_invalid_attachment_is_rejected_before_asking(smtp):
+    ctx = make_ctx()
+    with pytest.raises(ValueError):
+        asyncio.run(
+            send_emails.send_email(
+                "bob@example.com", "Hello", "Hi", ctx,
+                attachment_base64="not base64!!", attachment_name="a.pdf",
+            )
+        )
+    ctx.elicit.assert_not_called()

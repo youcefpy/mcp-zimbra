@@ -1,9 +1,11 @@
 import asyncio
 import html
 import time
+from imaplib import IMAP4
 
 from dotenv import load_dotenv
 from fastmcp import Client
+from imap_tools import MailboxLoginError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse
 
@@ -50,9 +52,9 @@ async def login_page(request):
 
     try:
         valid = await run_in_threadpool(verify_credentials, email, password)
-    except Exception as exc:
+    except (MailboxLoginError, IMAP4.error, OSError):
         return HTMLResponse(
-            _render_form(rid, redirect_uri, f"Mail server unreachable {exc}, try again."),
+            _render_form(rid, redirect_uri, "Mail server unreachable. Try again."),
             status_code=503,
         )
 
@@ -67,20 +69,32 @@ async def login_page(request):
 
 
 
+async def confirm(message, response_type, params, context):
+    print(message)
+    return input("Send or Cancel? ")
+
 async def main():
-    async with Client("http://localhost:8000/mcp", auth="oauth") as client:
+    async with Client("http://localhost:8000/mcp", auth="oauth", elicitation_handler=confirm) as client:
         # result_search_email = await client.call_tool("search_emails", {"limit": 3})
         # result_read_email = await client.call_tool("read_email", {"uid": "287"})
         # print(result_search_email.data)
         # print(result_read_email.data)
         # # print(await client.list_tools())
 
+        # result = await client.call_tool(
+        #     "create_draft",
+        #     {"to": "youcef.boutiche.dvp@gmail.com", "subject": "Draft test", "body": "Hello"},
+        # )
+        # print(result.data)
         result = await client.call_tool(
-            "create_draft",
-            {"to": "youcef.boutiche.dvp@gmail.com", "subject": "Draft test", "body": "Hello"},
+            "send_email",
+            {
+                "to": "youcef.boutiche.dvp@gmail.com",
+                "subject": "MCP send test",
+                "body": "Hello from my MCP server",
+            },
         )
         print(result.data)
-
 
 if __name__ == "__main__":
     asyncio.run(main())
