@@ -3,20 +3,25 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from mcp.types import InputRequiredResult
 
 from mcp_zimbra import common
 from mcp_zimbra.login import auth
 from mcp_zimbra.tools import send_emails
 
 ACCOUNT = ("user@example.com", "secret")
-
+MODERN = "2026-07-28"
 
 def run(ctx, to="bob@example.com", subject="Hello", body="Hi Bob"):
     return asyncio.run(send_emails.send_email(to, subject, body, ctx))
 
 
-def make_ctx(action="accept", data="Send"):
+def make_ctx(action="accept", data="Send", version="2025-11-25",
+             responses=None, state=None):
     ctx = MagicMock()
+    ctx.request_context.protocol_version = version
+    ctx.input_responses = responses
+    ctx.request_state = state
     ctx.elicit = AsyncMock(return_value=SimpleNamespace(action=action, data=data))
     return ctx
 
@@ -110,3 +115,40 @@ def test_invalid_attachment_is_rejected_before_asking(smtp):
             )
         )
     ctx.elicit.assert_not_called()
+
+
+def answer(choice="Send", action="accept"):
+    return {"confirm": SimpleNamespace(action=action, content={"choice": choice})}
+
+
+def test_modern_first_round_asks_and_sends_nothing(smtp):
+    result = run(make_ctx(version=MODERN))
+    assert isinstance(result, InputRequiredResult)
+    assert result.request_state
+    assert "bob@example.com" in result.input_requests["confirm"].params.message
+    smtp.server.send_message.assert_not_called()
+
+
+def test_modern_second_round_sends_after_send(smtp):
+    first = run(make_ctx(version=MODERN))
+    result = run(make_ctx(version=MODERN, responses=answer(),
+                          state=first.request_state))
+    assert result["status"] == "sent"
+    smtp.server.send_message.assert_called_once()
+
+
+@pytest.mark.parametrize("choice, action", [("Cancel", "accept"), ("Send", "decline")])
+def test_modern_nothing_is_sent_when_refused(smtp, choice, action):
+    first = run(make_ctx(version=MODERN))
+    result = run(make_ctx(version=MODERN, responses=answer(choice, action),
+                          state=first.request_state))
+    assert result["status"] == "cancelled"
+    smtp.server.send_message.assert_not_called()
+
+
+def test_modern_email_changed_after_confirmation_is_refused(smtp):
+    first = run(make_ctx(version=MODERN))
+    ctx = make_ctx(version=MODERN, responses=answer(), state=first.request_state)
+    with pytest.raises(ValueError, match="changed"):
+        run(ctx, body="A different body")
+    smtp.server.send_message.assert_not_called()
