@@ -11,18 +11,17 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from mcp_zimbra import auth as auth_module
-from mcp_zimbra.config import IMAP_HOST, IMAP_PASSWORD, IMAP_USER
+from mcp_zimbra import login as login_module
+from mcp_zimbra.auth import ZimbraAuth
+from mcp_zimbra.config import ACCOUNT, IMAP_HOST, IMAP_PASSWORD, IMAP_USER
 from mcp_zimbra.login import login_page
-
-ACCOUNT = ("user@example.com", "secret")
 
 
 @pytest.fixture
 def provider(monkeypatch):
-    instance = auth_module.ZimbraAuth()
-    monkeypatch.setattr(auth_module, "auth", instance, raising=False)
+    instance = ZimbraAuth()
+    monkeypatch.setattr(login_module, "auth", instance)
     return instance
-
 
 @pytest.fixture
 def flow(provider):
@@ -39,10 +38,6 @@ def flow(provider):
     asyncio.run(provider.register_client(client))
     url = asyncio.run(provider.authorize(client, params))
     return client, url.split("rid=")[1]
-
-
-
-
 
 def get_code(provider, rid):
     url = asyncio.run(provider.complete_authorization(rid, ACCOUNT))
@@ -67,7 +62,8 @@ def test_authorize(provider, flow):
 def test_complete_authorization(provider, flow):
     _, rid = flow
     value = get_code(provider, rid)
-    assert provider.accounts[value] == ACCOUNT
+    assert provider.get_credentials(value) == ACCOUNT
+    assert "secret" not in str(provider.accounts)
     assert rid not in provider.pending
 
 
@@ -75,8 +71,9 @@ def test_exchange_authorization_code(provider, flow):
     client, rid = flow
     value = get_code(provider, rid)
     token = exchange(provider, client, value)
-    assert provider.accounts[token.access_token] == ACCOUNT
+    assert provider.get_credentials(token.access_token) == ACCOUNT
     assert value not in provider.accounts
+    assert provider.get_credentials(token.refresh_token) == ACCOUNT
 
 
 def test_exchange_refresh_token(provider, flow):
@@ -84,7 +81,9 @@ def test_exchange_refresh_token(provider, flow):
     token = exchange(provider, client, get_code(provider, rid))
     refresh = asyncio.run(provider.load_refresh_token(client, token.refresh_token))
     new = asyncio.run(provider.exchange_refresh_token(client, refresh, []))
-    assert provider.accounts[new.access_token] == ACCOUNT
+    assert provider.get_credentials(new.access_token) == ACCOUNT
+    assert new.access_token != token.access_token
+    assert token.refresh_token not in provider.accounts   # the old refresh token is gone
 
 
 def test_link_tokens(provider):
@@ -104,22 +103,20 @@ def test_verify_credentials_failure():
         mailbox.return_value.login.side_effect = error
         assert auth_module.verify_credentials(*ACCOUNT) is False
 
-
 @pytest.mark.parametrize("valid, status", [(True, 302), (False, 200)])
 def test_login_page(provider, flow, valid, status):
     _, rid = flow
     app = Starlette(routes=[
-        Route("/login", login_page, methods=["GET", "POST"])
+        Route("/login", login_module.login_page, methods=["GET", "POST"])
     ])
     web = TestClient(app)
     assert 'type="password"' in web.get(f"/login?rid={rid}").text
 
     data = {"rid": rid, "email": ACCOUNT[0], "password": ACCOUNT[1]}
-    with patch.object(auth_module, "verify_credentials", return_value=valid):
+    with patch.object(login_module, "verify_credentials", return_value=valid):
         response = web.post("/login", data=data, follow_redirects=False)
     assert response.status_code == status
-
-
+    assert login_module.auth is provider
 
 @pytest.mark.skipif(
     not(IMAP_USER and IMAP_PASSWORD),

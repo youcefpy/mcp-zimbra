@@ -11,11 +11,11 @@ from fastmcp.server.elicitation import (
 from mcp.types import ElicitResult, InputRequiredResult
 
 from mcp_zimbra import common
+from mcp_zimbra.config import ACCOUNT, MPMCP
+from mcp_zimbra.crypto import encrypt
 from mcp_zimbra.login import auth
 from mcp_zimbra.tools import send_emails
 
-ACCOUNT = ("user@example.com", "secret")
-MODERN = "2026-07-28"
 
 def run(ctx, to="bob@example.com", subject="Hello", body="Hi Bob"):
     return asyncio.run(send_emails.send_email(to, subject, body, ctx))
@@ -42,7 +42,7 @@ def answer(choice="Send", action="accept"):
 
 @pytest.fixture
 def smtp(monkeypatch):
-    monkeypatch.setitem(auth.accounts, "valid-token", ACCOUNT)
+    monkeypatch.setitem(auth.accounts, "valid-token", (ACCOUNT[0], encrypt(ACCOUNT[1])))
     with patch.object(common, "get_access_token") as get_token, \
          patch.object(send_emails.smtplib, "SMTP_SSL") as smtp_class:
         get_token.return_value = SimpleNamespace(token="valid-token")
@@ -131,7 +131,7 @@ def test_invalid_attachment_is_rejected_before_asking(smtp):
     ctx.elicit.assert_not_called()
 
 def test_modern_first_round_asks_and_sends_nothing(smtp):
-    result = run(make_ctx(version=MODERN))
+    result = run(make_ctx(version=MPMCP))
     assert isinstance(result, InputRequiredResult)
     assert result.request_state
     assert "bob@example.com" in result.input_requests["confirm"].params.message
@@ -139,8 +139,8 @@ def test_modern_first_round_asks_and_sends_nothing(smtp):
 
 
 def test_modern_second_round_sends_after_send(smtp):
-    first = run(make_ctx(version=MODERN))
-    result = run(make_ctx(version=MODERN, responses=answer(),
+    first = run(make_ctx(version=MPMCP))
+    result = run(make_ctx(version=MPMCP, responses=answer(),
                           state=first.request_state))
     assert result["status"] == "sent"
     smtp.server.send_message.assert_called_once()
@@ -148,16 +148,16 @@ def test_modern_second_round_sends_after_send(smtp):
 
 @pytest.mark.parametrize("choice, action", [("Cancel", "accept"), ("Send", "decline")])
 def test_modern_nothing_is_sent_when_refused(smtp, choice, action):
-    first = run(make_ctx(version=MODERN))
-    result = run(make_ctx(version=MODERN, responses=answer(choice, action),
+    first = run(make_ctx(version=MPMCP))
+    result = run(make_ctx(version=MPMCP, responses=answer(choice, action),
                           state=first.request_state))
     assert result["status"] == "cancelled"
     smtp.server.send_message.assert_not_called()
 
 
 def test_modern_email_changed_after_confirmation_is_refused(smtp):
-    first = run(make_ctx(version=MODERN))
-    ctx = make_ctx(version=MODERN, responses=answer(), state=first.request_state)
+    first = run(make_ctx(version=MPMCP))
+    ctx = make_ctx(version=MPMCP, responses=answer(), state=first.request_state)
     with pytest.raises(ValueError, match="changed"):
         run(ctx, body="A different body")
     smtp.server.send_message.assert_not_called()

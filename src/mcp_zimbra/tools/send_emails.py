@@ -19,7 +19,7 @@ from mcp_zimbra.common import _decode_attachment, _get_credentials
 from mcp_zimbra.config import (
     CANCEL,
     CONFIRM_KEY,
-    MODERN_PROTOCOL,
+    MPMCP,
     PREVIEW_CHARS,
     SEND,
     SMTP_HOST,
@@ -104,7 +104,7 @@ async def send_email(
     request_context = ctx.request_context
     if request_context is None:
         raise RuntimeError("No request context, so nothing was sent")
-    if request_context.protocol_version >= MODERN_PROTOCOL:
+    if request_context.protocol_version >= MPMCP:
         fingerprint = _fingerprint(to, subject, body, attachment)
         responses = ctx.input_responses
         if responses is None:

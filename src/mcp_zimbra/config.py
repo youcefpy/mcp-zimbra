@@ -25,4 +25,6 @@ PREVIEW_CHARS = 500
 SEND = "Send"
 CANCEL = "Cancel"
 CONFIRM_KEY = "confirm"
-MODERN_PROTOCOL = "2026-07-28"
+
+ACCOUNT = ("user@example.com", "secret")
+MPMCP = "2026-07-28" # latest protocol mcp

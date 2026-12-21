@@ -9,6 +9,7 @@ from mcp.server.auth.settings import ClientRegistrationOptions
 from mcp.shared.auth import OAuthClientInformationFull
 
 from mcp_zimbra.config import IMAP_HOST, REQUEST_TTL_SECONDS
+from mcp_zimbra.crypto import decrypt, encrypt
 
 
 class ZimbraAuth(InMemoryOAuthProvider):
@@ -20,6 +21,14 @@ class ZimbraAuth(InMemoryOAuthProvider):
         )
         self.pending = {}   # rid -> (client, params, expires_at)
         self.accounts = {} # code or token -> (email, password)
+
+    def get_credentials(self, token: str) -> tuple[str, str]:
+        """Return (email, plain password) for a token, or raise PermissionError."""
+        stored = self.accounts.get(token)
+        if stored is None:
+            raise PermissionError("Unknown or expired token")
+        email, encrypted = stored
+        return email, decrypt(encrypted)
 
     async def authorize(self, client, params):
         """Store the authorization request and return the login page URL."""
@@ -56,10 +65,10 @@ class ZimbraAuth(InMemoryOAuthProvider):
 
         code = parse_qs(urlparse(redirect_url).query)["code"][0]
         # encrypt password before send store it to account
-        # email, password = account
+        
+        email, password = account
 
-
-        self.accounts[code] = account  # (email, password)
+        self.accounts[code] = (email,encrypt(password))  # (email, password)
 
         return redirect_url
         

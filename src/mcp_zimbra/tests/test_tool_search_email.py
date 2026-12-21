@@ -5,10 +5,10 @@ from unittest.mock import patch
 import pytest
 
 from mcp_zimbra import common
+from mcp_zimbra.config import ACCOUNT
+from mcp_zimbra.crypto import encrypt
 from mcp_zimbra.login import auth
 from mcp_zimbra.tools import search_emails
-
-ACCOUNT = ("user@example.com", "secret")
 
 
 def make_message(uid="1", subject="Hello"):
@@ -23,7 +23,7 @@ def make_message(uid="1", subject="Hello"):
 @pytest.fixture
 def mailbox(monkeypatch):
     """Fake MailBox and a valid access token linked to ACCOUNT."""
-    monkeypatch.setitem(auth.accounts, "valid-token", ACCOUNT)
+    monkeypatch.setitem(auth.accounts, "valid-token", (ACCOUNT[0], encrypt(ACCOUNT[1])))
     with patch.object(common, "get_access_token") as get_token, patch.object(search_emails, "MailBox") as mailbox_class:
         get_token.return_value = SimpleNamespace(token="valid-token")
         box = mailbox_class.return_value.login.return_value.__enter__.return_value
