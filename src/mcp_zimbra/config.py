@@ -5,47 +5,53 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-IMAP_HOST = "imap.mail.ovh.net"
-IMAP_USER =os.getenv("IMAP_USER")
+
+def _env_int(name: str) -> int:
+    return int(os.environ[name])
+
+
+IMAP_HOST = os.environ["IMAP_HOST"]
+IMAP_USER = os.getenv("IMAP_USER")
 IMAP_PASSWORD = os.getenv("IMAP_PASSWORD")
-REQUEST_TTL_SECONDS=300
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.mail.ovh.net")
+SMTP_PORT = _env_int("SMTP_PORT")
 
-MAX_BODY_CHARS = 10_000
+REQUEST_TTL_SECONDS = _env_int("REQUEST_TTL_SECONDS")
+MAX_BODY_CHARS = _env_int("MAX_BODY_CHARS")
+MAX_LIMIT = _env_int("MAX_LIMIT")
+MAX_ATTACHMENT_BYTES = _env_int("MAX_ATTACHMENT_BYTES")
+PREVIEW_CHARS = _env_int("PREVIEW_CHARS")
+MAX_BATCH = _env_int("MAX_BATCH")
+MAX_SHOWN = _env_int("MAX_SHOWN")
+CHUNK = _env_int("CHUNK")
 
-MAX_LIMIT = 50
+SEND = os.environ["SEND_LABEL"]
+CANCEL = os.environ["CANCEL_LABEL"]
+DELETE = os.environ["DELETE_LABEL"]
+CONFIRM_KEY = os.environ["CONFIRM_KEY"]
+MPMCP = os.environ["MCP_PROTOCOL_VERSION"]
 
-SMTP_HOST = "smtp.mail.ovh.net"
-SMTP_PORT = 465
-
-MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024  # 5 MB
-FILENAME_PATTERN = re.compile(r"^[\w][\w .\-()]{0,99}$")
-
-
-PREVIEW_CHARS = 500
-SEND = "Send"
-CANCEL = "Cancel"
-CONFIRM_KEY = "confirm"
-
-ACCOUNT = ("user@example.com", "secret")
-MPMCP = "2026-07-28" # latest protocol mcp
+ACCOUNT = (
+    os.environ["TEST_ACCOUNT_EMAIL"],
+    os.environ["TEST_ACCOUNT_PASSWORD"],
+)
 
 ALLOWED_REDIRECT_URIS = {
-    "https://claude.ai/api/mcp/auth_callback",
-    "https://claude.com/api/mcp/auth_callback",
-    "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback",
-    "https://chatgpt.com/connector/oauth/hi9dTw_WXqmL",
+    uri.strip()
+    for uri in os.environ["ALLOWED_REDIRECT_URIS"].split(",")
+    if uri.strip()
 }
-LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+LOOPBACK_HOSTS = {
+    host.strip()
+    for host in os.environ["LOOPBACK_HOSTS"].split(",")
+    if host.strip()
+}
 
-MAX_BATCH = 50
-MAX_SHOWN = 10
-DELETE, CANCEL = "Delete", "Cancel"
-# Special-use flag of each folder, with the usual names as a fallback
+# Values are searched by folder special-use flag, with names as a fallback.
 FOLDER_NAMES = {
-    "\\Trash": ("trash", "corbeille"),
-    "\\Junk": ("junk", "spam", "indésirables"),
-    "\\Drafts": ("drafts", "brouillons"),
+    "\\Trash": tuple(os.environ["TRASH_FOLDER_NAMES"].split(",")),
+    "\\Junk": tuple(os.environ["JUNK_FOLDER_NAMES"].split(",")),
+    "\\Drafts": tuple(os.environ["DRAFTS_FOLDER_NAMES"].split(",")),
 }
 
-MAX_SHOWN = 10
-CHUNK = 200  # messages per IMAP command, so that a full Trash stays within limits
+FILENAME_PATTERN = re.compile(os.environ["FILENAME_PATTERN"])

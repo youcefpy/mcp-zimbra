@@ -13,5 +13,5 @@ def create_upload_link() -> dict:
     """
     email_address, _ = _get_credentials()
     file_id = upload_store.create(email_address)
-    base_url = os.getenv("BASE_URL", "http://localhost:8000")
+    base_url = os.environ["BASE_URL"]
     return {"file_id": file_id, "upload_url": f"{base_url}/upload?ticket={file_id}"}

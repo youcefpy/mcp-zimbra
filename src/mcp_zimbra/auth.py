@@ -21,7 +21,7 @@ from mcp_zimbra.crypto import decrypt, encrypt
 
 
 def _extra_allowed_uris() -> set[str]:
-    raw = os.getenv("ALLOWED_REDIRECT_URIS", "")
+    raw = os.environ["ALLOWED_REDIRECT_URIS"]
     return {uri.strip() for uri in raw.split(",") if uri.strip()}
 
 
@@ -36,7 +36,7 @@ class ZimbraAuth(InMemoryOAuthProvider):
 
     def __init__(self, base_url: AnyHttpUrl | None = None):
         if base_url is None:
-            base_url = AnyHttpUrl(os.getenv("BASE_URL",'http://localhost:8000'))
+            base_url = AnyHttpUrl(os.environ["BASE_URL"])
         super().__init__(
             base_url=base_url,
             client_registration_options=ClientRegistrationOptions(enabled=True),
