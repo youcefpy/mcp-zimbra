@@ -151,21 +151,11 @@ Also planned:
 
 Contributions are welcome: bug reports, ideas, documentation, tests and code. **Trying the server with another email provider is one of the most useful ways to help**, even if you only report what works and what does not.
 
-1. For a large change, open an issue first so we can discuss it.
-2. Fork the repository and create a branch: `git checkout -b feat/my-change`.
-3. Write the tests first when you can, then the code.
-4. Run the checks:
-   ```bash
-   uv run pytest
-   uv run mypy src
-   ```
-5. Open a pull request that explains what changes and why.
-
-Tests must use a simulated mailbox. Never include real passwords, email addresses, tokens or email content in code, tests, issues or logs.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
 
 ## License
 
-Released under the MIT License. By contributing, you agree that your contributions are released under the same license.
+Released under the [MIT License](LICENSE). By contributing, you agree that your contributions are released under the same license.
 
 ## Disclaimer
 
