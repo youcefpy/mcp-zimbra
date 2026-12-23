@@ -10,7 +10,7 @@ def _env_int(name: str) -> int:
     return int(os.environ[name])
 
 
-IMAP_HOST = os.environ["IMAP_HOST"]
+IMAP_HOST = os.getenv("IMAP_HOST","IMAP_HOST")
 IMAP_USER = os.getenv("IMAP_USER")
 IMAP_PASSWORD = os.getenv("IMAP_PASSWORD")
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.mail.ovh.net")
