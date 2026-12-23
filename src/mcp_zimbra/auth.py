@@ -1,26 +1,47 @@
+import os
 import secrets
 import time
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from fastmcp.server.auth.providers.in_memory import InMemoryOAuthProvider
 from imap_tools import MailBox, MailboxLoginError
-from mcp.server.auth.provider import AuthorizationCode, RefreshToken
+from mcp.server.auth.provider import AuthorizationCode, RefreshToken, RegistrationError
 from mcp.server.auth.settings import ClientRegistrationOptions
 from mcp.shared.auth import OAuthClientInformationFull
 
-from mcp_zimbra.config import IMAP_HOST, REQUEST_TTL_SECONDS
+from mcp_zimbra.config import (
+    ALLOWED_REDIRECT_URIS,
+    IMAP_HOST,
+    LOOPBACK_HOSTS,
+    REQUEST_TTL_SECONDS,
+)
 from mcp_zimbra.crypto import decrypt, encrypt
+
+
+def _extra_allowed_uris() -> set[str]:
+    raw = os.getenv("ALLOWED_REDIRECT_URIS", "")
+    return {uri.strip() for uri in raw.split(",") if uri.strip()}
+
+
+def _is_allowed_redirect_uri(uri: str) -> bool:
+    if uri in ALLOWED_REDIRECT_URIS | _extra_allowed_uris():
+        return True
+    parsed = urlparse(uri)
+    return parsed.scheme == "http" and parsed.hostname in LOOPBACK_HOSTS
 
 
 class ZimbraAuth(InMemoryOAuthProvider):
 
-    def __init__(self, base_url="http://localhost:8000"):
+    def __init__(self, base_url: str | None = None):
+        if base_url is None:
+            base_url = os.getenv("BASE_URL",'http://localhost:8000')
         super().__init__(
             base_url=base_url,
             client_registration_options=ClientRegistrationOptions(enabled=True),
         )
-        self.pending = {}   # rid -> (client, params, expires_at)
-        self.accounts = {} # code or token -> (email, password)
+        self.pending:dict[str,Any] = {}   # rid -> (client, params, expires_at)
+        self.accounts:dict[str,tuple[str,str]] = {} # code or token -> (email, password)
 
     def get_credentials(self, token: str) -> tuple[str, str]:
         """Return (email, plain password) for a token, or raise PermissionError."""
@@ -29,6 +50,15 @@ class ZimbraAuth(InMemoryOAuthProvider):
             raise PermissionError("Unknown or expired token")
         email, encrypted = stored
         return email, decrypt(encrypted)
+
+    async def register_client(self, client_info):
+        uris = [str(uri) for uri in client_info.redirect_uris or []]
+        if not uris or not all(_is_allowed_redirect_uri(uri) for uri in uris):
+            raise RegistrationError(
+                error="invalid_redirect_uri",
+                error_description="Redirect URI not allowed",
+            )
+        await super().register_client(client_info)
 
     async def authorize(self, client, params):
         """Store the authorization request and return the login page URL."""
@@ -48,7 +78,7 @@ class ZimbraAuth(InMemoryOAuthProvider):
         return f"{base_url}/login?rid={rid}"
 
 
-    async def complete_authorization(self, rid, account):
+    async def complete_authorization(self, rid, account:tuple[str,str]):
         """Create the authorization code once the credentials are verified.
 
         Returns the URL that redirects the user back to the assistant.
@@ -85,7 +115,7 @@ class ZimbraAuth(InMemoryOAuthProvider):
         self._link_tokens(account, token)
         return token
 
-    def _link_tokens(self, account:dict, token):
+    def _link_tokens(self, account:tuple[str,str], token):
         """Link both tokens to the mailbox they give access to."""
         self.accounts[token.access_token] = account
         if token.refresh_token:
@@ -108,6 +138,13 @@ class ZimbraAuth(InMemoryOAuthProvider):
         self._link_tokens(account, token)
         return token
 
+    async def revoke_token(self, token):
+        """Revoke a token and delete the whole session's stored credentials."""
+        stored = self.accounts.get(token.token)
+        await super().revoke_token(token)
+        if stored is not None:
+            for key in [k for k, v in self.accounts.items() if v == stored]:
+                del self.accounts[key]
 
 def verify_credentials(email, password) -> bool:
     """Return True if OVH Accept this email and password via IMAP """ 
@@ -116,4 +153,3 @@ def verify_credentials(email, password) -> bool:
             return True
     except MailboxLoginError:
         return False
-

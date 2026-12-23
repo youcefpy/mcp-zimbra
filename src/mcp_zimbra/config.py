@@ -28,3 +28,21 @@ CONFIRM_KEY = "confirm"
 
 ACCOUNT = ("user@example.com", "secret")
 MPMCP = "2026-07-28" # latest protocol mcp
+
+ALLOWED_REDIRECT_URIS = {
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://claude.com/api/mcp/auth_callback",
+    "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback",
+    "https://chatgpt.com/connector/oauth/hi9dTw_WXqmL",
+}
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+MAX_BATCH = 50
+MAX_SHOWN = 10
+DELETE, CANCEL = "Delete", "Cancel"
+# Special-use flag of each folder, with the usual names as a fallback
+FOLDER_NAMES = {
+    "\\Trash": ("trash", "corbeille"),
+    "\\Junk": ("junk", "spam", "indésirables"),
+    "\\Drafts": ("drafts", "brouillons"),
+}

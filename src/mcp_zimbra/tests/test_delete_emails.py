@@ -1,0 +1,117 @@
+import asyncio
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call
+
+import pytest
+from fastmcp import Client, FastMCP
+from fastmcp.client.elicitation import ElicitResult
+from fastmcp.exceptions import ToolError
+
+from mcp_zimbra import common
+from mcp_zimbra.tools.delete_drafts import delete_drafts
+from mcp_zimbra.tools.delete_emails import delete_emails
+from mcp_zimbra.tools.delete_spams import delete_spams
+
+MODES = ["legacy", "auto"]  # both protocol eras ask for confirmation differently
+
+
+def message(uid, to="me@example.com"):
+    return SimpleNamespace(
+        uid=uid,
+        subject="Promo",
+        from_="ads@shop.com",
+        to=(to,),
+        date=datetime(2026, 12, 21, 10, 0),
+    )
+
+
+def folder(name, *flags):
+    return SimpleNamespace(name=name, flags=flags)
+
+
+@pytest.fixture
+def box(monkeypatch):
+    mailbox_class = MagicMock()
+    box = mailbox_class.return_value.login.return_value.__enter__.return_value
+    box.folder.list.return_value = [
+        folder("INBOX"),
+        folder("Trash", "\\Trash"),
+        folder("Junk", "\\Junk"),
+        folder("Drafts", "\\Drafts"),
+    ]
+    box.fetch.return_value = [message("1"), message("2")]
+    monkeypatch.setattr(common, "MailBox", mailbox_class)
+    monkeypatch.setattr(common, "get_access_token", lambda: SimpleNamespace(token="t"))
+    monkeypatch.setattr(common.auth, "get_credentials", lambda token: ("me@example.com", "x"))
+    return box
+
+
+def run(tool, arguments, choice="Delete", mode="auto"):
+    questions = []
+
+    async def answer(question, response_type, params, context):
+        questions.append(question)
+        field = next(iter(params.requested_schema["properties"]))
+        return ElicitResult(action="accept", content={field: choice})
+
+    async def main():
+        mcp = FastMCP("test")
+        mcp.tool(tool)
+        async with Client(mcp, elicitation_handler=answer, mode=mode) as client:
+            return (await client.call_tool(tool.__name__, arguments)).data
+
+    return asyncio.run(main()), questions
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_confirmed_emails_go_to_the_trash(box, mode):
+    result, questions = run(delete_emails, {"on": "2026-12-21"}, mode=mode)
+    assert result["status"] == "moved_to_trash"
+    assert "Promo" in questions[0]
+    box.move.assert_called_once_with(["1", "2"], "Trash")
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_cancel_deletes_nothing(box, mode):
+    result, _ = run(delete_emails, {"subject": "Promo"}, "Cancel", mode)
+    assert result["status"] == "cancelled"
+    box.move.assert_not_called()
+
+
+def test_inbox_deletion_needs_a_filter(box):
+    with pytest.raises(ToolError):
+        run(delete_emails, {})
+    box.move.assert_not_called()
+
+
+def test_drafts_match_the_exact_recipient_only(box):
+    box.fetch.return_value = [
+        message("1", "toto@example.com"),
+        message("2", "grototo@example.com"),
+    ]
+    run(delete_drafts, {"recipient": "toto@example.com"})
+    result, questions = run(delete_drafts, {"recipient": "toto@example.com"})
+    assert result["status"] == "moved_to_trash", result
+
+
+def test_spams_are_taken_from_the_junk_folder(box):
+    run(delete_spams, {})
+    assert call("Junk") in box.folder.set.call_args_list
+    box.move.assert_called_once_with(["1", "2"], "Trash")
+
+
+def test_nothing_found_asks_nothing(box):
+    box.fetch.return_value = []
+    result, questions = run(delete_spams, {"text": "casino"})
+    assert result["status"] == "nothing_found"
+    assert questions == []
+
+
+def test_a_changed_list_is_confirmed_again(box):
+    box.fetch.side_effect = [[message("1")], [message("1"), message("2")]] + [
+        [message("1"), message("2")]
+    ] * 3
+    _, questions = run(delete_spams, {})
+    assert len(questions) == 2
+    box.move.assert_called_once_with(["1", "2"], "Trash")

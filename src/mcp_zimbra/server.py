@@ -3,7 +3,15 @@ import logging
 from fastmcp import FastMCP
 
 from mcp_zimbra.login import auth, login_page
-from mcp_zimbra.tools import create_drafts, read_emails, search_emails, send_emails
+from mcp_zimbra.tools import (
+    create_drafts,
+    delete_drafts,
+    delete_emails,
+    delete_spams,
+    read_emails,
+    search_emails,
+    send_emails,
+)
 
 logging.basicConfig(
     level=logging.ERROR,  # ERROR sera aussi affiché
@@ -13,12 +21,18 @@ logging.basicConfig(
 mcp = FastMCP("Zimbra", auth=auth)
 
 mcp.custom_route("/login", methods=["GET", "POST"])(login_page)
+# mcp.custom_route("/upload", methods=["GET", "POST"])(upload_page)
 
 
 mcp.tool(name="search_emails",annotations={"readOnlyHint": True},)(search_emails.search_emails)
 mcp.tool(name="read_email",annotations={"readOnlyHint":True})(read_emails.read_email)
 mcp.tool(name="create_draft")(create_drafts.create_draft)
 mcp.tool(name="send_email")(send_emails.send_email)
+mcp.tool(name="delete_drafts")(delete_drafts.delete_drafts)
+mcp.tool(name="delete_spams")(delete_spams.delete_spams)
+mcp.tool(name="delete_emails")(delete_emails.delete_emails)
+
+# mcp.tool(name="create_upload_link")(create_upload_link)
 
 # mcp.tool(name="list_emails",annotations={"readOnlyHint":True})(list_emails.list_emails)
 
