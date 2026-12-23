@@ -13,6 +13,36 @@ jobs:
   checks:
     name: Python 3.14 checks
     runs-on: ubuntu-latest
+    env:
+      IMAP_HOST: imap.mail.ovh.net
+      IMAP_USER: ""
+      IMAP_PASSWORD: ""
+      SMTP_HOST: smtp.mail.ovh.net
+      SMTP_PORT: "465"
+      BASE_URL: http://localhost:8000
+      ALLOWED_REDIRECT_URIS: https://claude.ai/api/mcp/auth_callback,https://claude.com/api/mcp/auth_callback,https://callback.mistral.ai/v1/integrations_auth/oauth2_callback,https://chatgpt.com/connector/oauth/hi9dTw_WXqmL
+      LOOPBACK_HOSTS: localhost,127.0.0.1,::1
+      REQUEST_TTL_SECONDS: "300"
+      MCP_PROTOCOL_VERSION: "2026-07-28"
+      MAX_BODY_CHARS: "10000"
+      MAX_LIMIT: "50"
+      MAX_ATTACHMENT_BYTES: "5242880"
+      PREVIEW_CHARS: "500"
+      MAX_BATCH: "50"
+      MAX_SHOWN: "10"
+      CHUNK: "200"
+      FILENAME_PATTERN: '^[\w][\w .\-()]{0,99}$'
+      SEND_LABEL: Send
+      CANCEL_LABEL: Cancel
+      DELETE_LABEL: Delete
+      CONFIRM_KEY: confirm
+      TRASH_FOLDER_NAMES: trash,corbeille
+      JUNK_FOLDER_NAMES: junk,spam,indésirables
+      DRAFTS_FOLDER_NAMES: drafts,brouillons
+      TEST_ACCOUNT_EMAIL: user@example.com
+      TEST_ACCOUNT_PASSWORD: secret
+      ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      FASTMCP_HTTP_ALLOWED_HOSTS: '["localhost","127.0.0.1"]'
 
     steps:
       - name: Check out repository
