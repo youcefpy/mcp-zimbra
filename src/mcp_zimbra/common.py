@@ -15,6 +15,7 @@ from mcp_types import ElicitResult
 from mcp_zimbra.auth import ZimbraAuth
 from mcp_zimbra.config import (
     CANCEL,
+    CHUNK,
     DELETE,
     FILENAME_PATTERN,
     FOLDER_NAMES,
@@ -105,7 +106,7 @@ def _move_to_trash(
         mailbox.move(uids, trash)
  
  
-def _question(folder: str, messages: list[Any], more: bool) -> str:
+def _question_delete_trash(folder: str, messages: list[Any], more: bool) -> str:
     lines = [f"Move {len(messages)} message(s) from {folder} to the Trash?"]
     if more:
         lines.append(f"More messages match: only the newest {MAX_BATCH} are listed.")
@@ -166,7 +167,7 @@ async def _delete(
     uids = [message.uid for message in batch]
     fingerprint = hashlib.sha256("|".join([folder, *uids]).encode()).hexdigest()
  
-    confirmed = await _confirm(ctx, _question(folder, batch, more), fingerprint)
+    confirmed = await _confirm(ctx, _question_delete_trash(folder, batch, more), fingerprint)
     if isinstance(confirmed, InputRequiredResult):
         return confirmed
     if not confirmed:
@@ -178,3 +179,42 @@ async def _delete(
  
 def _filters(**values: Any) -> dict[str, Any]:
     return {key: value for key, value in values.items() if value}
+
+
+
+def _list_trash(email_address: str, password: str) -> tuple[list[str], list[Any]]:
+    """Return the uids of the whole Trash, and the newest messages to show."""
+    with MailBox(IMAP_HOST, timeout=30).login(email_address, password) as mailbox:
+        mailbox.folder.set(_find_folder(mailbox, "\\Trash"))
+        uids = mailbox.uids("ALL")
+        if not uids:
+            return [], []
+        shown = list(
+            mailbox.fetch(
+                AND(uid=uids[-MAX_SHOWN:]),
+                reverse=True,
+                mark_seen=False,
+                headers_only=True,
+            )
+        )
+    return uids, shown
+
+
+def _delete_forever(email_address: str, password: str, uids: list[str]) -> None:
+    with MailBox(IMAP_HOST, timeout=30).login(email_address, password) as mailbox:
+        mailbox.folder.set(_find_folder(mailbox, "\\Trash"))
+        mailbox.delete(uids, chunks=CHUNK)
+
+
+def _question(total: int, shown: list[Any]) -> str:
+    lines: list[str] = [
+        f"PERMANENTLY delete the {total} message(s) in the Trash?",
+        "This cannot be undone.",
+    ]
+    for message in shown:
+        # One line per message, so that a subject cannot fake extra lines
+        subject = " ".join(message.subject.split())[:80]
+        lines.append(f"- {message.date:%d/%m/%Y} | {message.from_} | {subject}")
+    if total > len(shown):
+        lines.append(f"- and {total - len(shown)} more")
+    return "\n".join(lines)

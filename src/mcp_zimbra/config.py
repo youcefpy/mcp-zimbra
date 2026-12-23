@@ -46,3 +46,6 @@ FOLDER_NAMES = {
     "\\Junk": ("junk", "spam", "indésirables"),
     "\\Drafts": ("drafts", "brouillons"),
 }
+
+MAX_SHOWN = 10
+CHUNK = 200  # messages per IMAP command, so that a full Trash stays within limits

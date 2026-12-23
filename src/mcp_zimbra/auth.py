@@ -9,6 +9,7 @@ from imap_tools import MailBox, MailboxLoginError
 from mcp.server.auth.provider import AuthorizationCode, RefreshToken, RegistrationError
 from mcp.server.auth.settings import ClientRegistrationOptions
 from mcp.shared.auth import OAuthClientInformationFull
+from pydantic import AnyHttpUrl
 
 from mcp_zimbra.config import (
     ALLOWED_REDIRECT_URIS,
@@ -33,9 +34,9 @@ def _is_allowed_redirect_uri(uri: str) -> bool:
 
 class ZimbraAuth(InMemoryOAuthProvider):
 
-    def __init__(self, base_url: str | None = None):
+    def __init__(self, base_url: AnyHttpUrl | None = None):
         if base_url is None:
-            base_url = os.getenv("BASE_URL",'http://localhost:8000')
+            base_url = AnyHttpUrl(os.getenv("BASE_URL",'http://localhost:8000'))
         super().__init__(
             base_url=base_url,
             client_registration_options=ClientRegistrationOptions(enabled=True),

@@ -8,6 +8,7 @@ from mcp_zimbra.tools import (
     delete_drafts,
     delete_emails,
     delete_spams,
+    delete_trash,
     read_emails,
     search_emails,
     send_emails,
@@ -31,6 +32,7 @@ mcp.tool(name="send_email")(send_emails.send_email)
 mcp.tool(name="delete_drafts")(delete_drafts.delete_drafts)
 mcp.tool(name="delete_spams")(delete_spams.delete_spams)
 mcp.tool(name="delete_emails")(delete_emails.delete_emails)
+mcp.tool(name="delete_trash")(delete_trash.delete_trash)
 
 # mcp.tool(name="create_upload_link")(create_upload_link)
 
