@@ -44,6 +44,11 @@ mcp.tool(name="delete_trash")(delete_trash.delete_trash)
 
 
 def main():
+    from mcp_zimbra.login import auth
+    from mcp_zimbra.storage import persist_from_env
+
+    persist_from_env(auth)
+    
     mcp.run(transport="http", host="127.0.0.1", port=8000)
 
 if __name__ == "__main__":

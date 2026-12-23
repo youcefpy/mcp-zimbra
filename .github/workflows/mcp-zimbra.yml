@@ -66,4 +66,4 @@ jobs:
         run: uv run mypy src
 
       - name: Run tests
-        run: uv run pytest
+        run: uv run pytest --cov=mcp_zimbra --cov-report=term-missing --cov-fail-under=90

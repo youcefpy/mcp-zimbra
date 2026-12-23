@@ -147,6 +147,15 @@ class ZimbraAuth(InMemoryOAuthProvider):
             for key in [k for k, v in self.accounts.items() if v == stored]:
                 del self.accounts[key]
 
+    async def load_access_token(self, token: str):
+        """Return the token if it is valid, but keep the session if it expired."""
+        stored = self.access_tokens.get(token)
+        if stored is None:
+            return None
+        if stored.expires_at is not None and stored.expires_at < time.time():
+            return None
+        return stored
+
 def verify_credentials(email, password) -> bool:
     """Return True if OVH Accept this email and password via IMAP """ 
     try :

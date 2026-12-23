@@ -84,21 +84,21 @@ async def login_page(request):
     return RedirectResponse(redirect_url, status_code=302)
 
 
-from fastmcp.client.elicitation import ElicitResult
-
-
-async def confirm(message, response_type, params, ctx):
-    print(message)
-    choice = input("Send or Cancel? ").strip()
-    if choice not in ("Send", "Cancel"):
-        return ElicitResult(action="decline")
-    return ElicitResult(action="accept", content={"choice": choice})
-
-
 
 ##################
 # Test Tools
-#################
+##################
+
+# from fastmcp.client.elicitation import ElicitResult
+
+
+# async def confirm(message, response_type, params, ctx):
+#     print(message)
+#     choice = input("Send or Cancel? ").strip()
+#     if choice not in ("Send", "Cancel"):
+#         return ElicitResult(action="decline")
+#     return ElicitResult(action="accept", content={"choice": choice})
+
 
 # async def main():
 #     async with Client("http://localhost:8000/mcp", auth="oauth", elicitation_handler=confirm) as client:
