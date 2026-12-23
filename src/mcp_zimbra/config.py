@@ -14,7 +14,7 @@ IMAP_HOST = os.getenv("IMAP_HOST","IMAP_HOST")
 IMAP_USER = os.getenv("IMAP_USER")
 IMAP_PASSWORD = os.getenv("IMAP_PASSWORD")
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.mail.ovh.net")
-SMTP_PORT = _env_int("SMTP_PORT")
+SMTP_PORT = int(os.getenv("SMTP_PORT","SMTP_PORT"))
 
 REQUEST_TTL_SECONDS = _env_int("REQUEST_TTL_SECONDS")
 MAX_BODY_CHARS = _env_int("MAX_BODY_CHARS")
