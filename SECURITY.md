@@ -2,20 +2,27 @@
 
 ## Reporting a vulnerability
 
-Please report security issues privately. If private vulnerability reporting is enabled for this GitHub repository, use the repository's **Security > Report a vulnerability** option to create a private report.
+Please report security issues privately, with **Security > Report a vulnerability** on this GitHub repository. If that option is unavailable, contact the maintainer through the GitHub profile. Do not open a public issue or pull request with details that could help someone exploit the problem.
 
-If that option is unavailable, contact the repository maintainer through a private channel listed on the repository profile. Do not open a public issue or pull request with details that could help someone exploit the problem.
+Include the affected version or commit, the steps to reproduce the issue, its possible impact and any suggested fix. Never send real passwords, tokens, keys or email content: use test values.
 
-Include the affected version or commit, the steps needed to reproduce the issue, its possible impact, and any suggested fix. Avoid sending real credentials, private keys, or personal data; use test values instead.
-
-Please allow the maintainer time to investigate and prepare a fix before sharing vulnerability details publicly. The project does not currently publish response-time or support guarantees.
+Please allow time to investigate and prepare a fix before sharing details publicly. The project does not guarantee a response time.
 
 ## Supported versions
 
-Security fixes are expected to target the latest code on the `main` branch. Older releases may not receive fixes.
+Security fixes target the latest code on the `main` branch.
 
-## Safe use
+## What the server protects
 
-This project is intended for local development and testing unless you have configured a deployment with suitable access controls. The local MCP server does not provide authentication by itself. Anyone who can reach an exposed endpoint may be able to call its tools. Do not expose it publicly or send sensitive credentials or personal data to it without first securing the deployment.
+- Access to the tools requires signing in through OAuth with a mailbox.
+- Stored passwords and tokens are encrypted with `ENCRYPTION_KEY`.
+- Only known OAuth redirect URIs are accepted.
+- Failed logins and sent emails are rate limited.
+- Sending and deleting require the user's confirmation.
 
-Validation results organize supplied data; they are not legal, certification, or security determinations.
+## Known limits
+
+- Whoever runs the server holds the encryption key and can decrypt the stored passwords. Only sign in to a server you trust.
+- Rate limits are kept in memory and start again after a restart.
+- Emails can contain text written to manipulate an assistant. Read each confirmation before you accept it.
+- The project is in early development and has not been independently audited. Use HTTPS, and do not offer it to other people without reviewing the deployment first.

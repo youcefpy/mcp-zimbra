@@ -35,14 +35,14 @@ Dates (`since`, `on`) use the `YYYY-MM-DD` format. `delete_emails`, `delete_draf
 
 ### Requirements
 
-- Python and [uv](https://docs.astral.sh/uv/)
+- Python 3.13 or later and [uv](https://docs.astral.sh/uv/)
 - A mailbox that accepts IMAP and SMTP over SSL/TLS with an email address and a password
 - An MCP client that supports remote servers, OAuth and user confirmation (*elicitation*)
 
 ### 1. Install
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/youcefpy/mcp-zimbra
 cd mcp-zimbra
 uv sync
 ```
@@ -55,7 +55,7 @@ Generate an encryption key:
 uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-Create a `.env` file at the root of the project, and never commit it:
+Copy `.env-example` to `.env` and replace the values. Never commit `.env`:
 
 ```dotenv
 IMAP_HOST=imap.mail.ovh.net
@@ -63,6 +63,7 @@ SMTP_HOST=smtp.mail.ovh.net
 SMTP_PORT=465
 ENCRYPTION_KEY=your-generated-key
 BASE_URL=http://localhost:8000
+DATABASE_PATH=data/mcp.db
 ```
 
 | Variable | Description |
@@ -71,6 +72,7 @@ BASE_URL=http://localhost:8000
 | `SMTP_HOST`, `SMTP_PORT` | SMTP server of your provider. The connection uses SSL/TLS from the start, usually on port 465. |
 | `ENCRYPTION_KEY` | Key used to encrypt mailbox passwords. If it changes, users must sign in again. |
 | `BASE_URL` | Public address of the server, without `/mcp` or a trailing slash |
+| `DATABASE_PATH` | SQLite file that keeps the sessions after a restart. Without it, they stay in memory. |
 | `FASTMCP_HTTP_ALLOWED_HOSTS` | Public hostnames allowed to reach the server, needed behind a tunnel or proxy |
 | `ALLOWED_REDIRECT_URIS` | Optional. Extra OAuth redirect URIs, separated by commas, for other MCP clients |
 
@@ -118,18 +120,18 @@ You can now ask: "Show me my last 5 emails."
 |---|---|
 | `421 Misdirected Request` | `FASTMCP_HTTP_ALLOWED_HOSTS` must contain the hostname only, without `https://` |
 | The connector cannot connect | The server and the tunnel are running, `BASE_URL` matches the current tunnel address, and the connector URL ends with `/mcp` |
-| You have to sign in again after a restart | Expected for now: sessions are kept in memory |
+| You have to sign in again after a restart | Set `DATABASE_PATH`, and keep the same `ENCRYPTION_KEY` |
 | A new tool does not appear | Restart the server, reconnect the connector and start a new conversation |
 
 ## Security
 
-- Mailbox passwords are encrypted, kept in memory only, and lost when the server stops.
+- Mailbox passwords and tokens are encrypted before they are stored. A session that is unused for 30 days is deleted.
 - Whoever runs the server holds the encryption key. Only sign in to a server you trust.
 - Failed logins and sent emails are rate limited.
 - Only known OAuth redirect URIs are accepted.
 - Emails can contain text written to manipulate an assistant. Read each confirmation before you accept it.
 
-Please do not report vulnerabilities in a public issue. Contact the maintainer privately instead.
+Please do not report vulnerabilities in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Roadmap
 
@@ -143,7 +145,6 @@ The main objective is to **make this server work with any email provider, not on
 
 Also planned:
 
-- [ ] Persistent sessions that survive a restart
 - [ ] Filter by sender in `delete_emails`
 - [ ] Stable deployment guide
 
