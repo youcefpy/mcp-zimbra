@@ -1,6 +1,6 @@
 # mcp-zimbra
 
-An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant, such as Claude, work with your mailbox: search and read emails, prepare drafts, send messages and clean up folders.
+An [MCP](https://modelcontextprotocol.io) server that lets an AI assistant, such as Claude or Mistral, work with your mailbox: search and read emails, prepare drafts, send messages and clean up folders.
 
 It talks to your mailbox over standard **IMAP** and **SMTP**. It was first built for Zimbra mailboxes hosted by OVHcloud, and **the goal is to support any email provider**. See [Roadmap](#roadmap).
 
@@ -88,7 +88,7 @@ The MCP endpoint is `http://localhost:8000/mcp`.
 
 ### 4. Make it reachable over HTTPS
 
-Claude connects to custom connectors from the internet, so it cannot reach `localhost`. For a quick test, open a tunnel with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/):
+Assistants sush as Claude connects to custom connectors from the internet, so it cannot reach `localhost`. For a quick test, open a tunnel with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/):
 
 ```bash
 cloudflared tunnel --url http://localhost:8000
@@ -103,9 +103,21 @@ FASTMCP_HTTP_ALLOWED_HOSTS='["your-tunnel.trycloudflare.com"]'
 
 `BASE_URL` includes `https://`, but `FASTMCP_HTTP_ALLOWED_HOSTS` takes the hostname only. The address of a quick tunnel changes each time you start it.
 
-### 5. Connect Claude
+### 5. Connect Assistants
+#### 5.1 Connect Claude
+1. Open **Customize > Connectors**.
+2. Click **+ Add**, then **Add custom connector**.
+3. Enter a name and your server URL, ending with `/mcp`: `https://your-tunnel.trycloudflare.com/mcp`.
+4. Follow the remaining steps, then sign in with your email address and mailbox password.
 
-1. In Claude, open **Customize > Connectors**.
+#### 5.2 Connect ChatGPT
+1. Open `Plugin`.
+2. Click **+ Add**, then **Add custom connector**.
+3. Enter a name and your server URL, ending with `/mcp`: `https://your-tunnel.trycloudflare.com/mcp`.
+4. Follow the remaining steps, then sign in with your email address and mailbox password.
+
+#### 5.3 Connect Mistral
+1. Open **Context > Connectors**.
 2. Click **+ Add**, then **Add custom connector**.
 3. Enter a name and your server URL, ending with `/mcp`: `https://your-tunnel.trycloudflare.com/mcp`.
 4. Follow the remaining steps, then sign in with your email address and mailbox password.
