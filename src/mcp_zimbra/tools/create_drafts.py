@@ -23,10 +23,9 @@ def _find_drafts_folder(mailbox) -> str:
     raise RuntimeError("Drafts folder not found on this mailbox")
 
 
+# furue params of the create_drafts function # attachment_name: str | None = None, # attachment_id: str | None = None
 def create_draft(to: str, subject: str, body: str, 
-    attachment_base64: str | None = None,
-    attachment_name: str | None = None,
-    attachment_id: str | None = None) -> dict:
+    attachment_base64: str | None = None) -> dict:
     """Save a draft in the Drafts folder. The email is NOT sent.
 
     Use it to prepare a message for the user to review and send themselves.
@@ -35,22 +34,14 @@ def create_draft(to: str, subject: str, body: str,
         raise ValueError("Invalid recipient: provide exactly one email address")
     if "\n" in subject or "\r" in subject:
         raise ValueError("The subject must be on a single line")
-    attachment = _decode_attachment(attachment_base64, attachment_name)
-
-
     email_address, password = _get_credentials()
-    if attachment_id is not None:
-        attachment = upload_store.get(attachment_id, email_address)
 
     message = EmailMessage()
     message["From"] = email_address
     message["To"] = to
     message["Subject"] = subject
     message.set_content(body)
-    if attachment_id is not None:
-        upload_store.discard(attachment_id)
-
-
+    
     with MailBox(IMAP_HOST, timeout=10).login(email_address, password) as mailbox:
         folder = _find_drafts_folder(mailbox)
         mailbox.append(message.as_bytes(), folder=folder, flag_set=[DRAFT_FLAG])
