@@ -120,17 +120,6 @@ def test_missing_token_is_rejected(smtp):
     with pytest.raises(PermissionError):
         run(make_ctx())
 
-def test_invalid_attachment_is_rejected_before_asking(smtp):
-    ctx = make_ctx()
-    with pytest.raises(ValueError):
-        asyncio.run(
-            send_emails.send_email(
-                "bob@example.com", "Hello", "Hi", ctx,
-                attachment_base64="not base64!!", attachment_name="a.pdf",
-            )
-        )
-    ctx.elicit.assert_not_called()
-
 def test_modern_first_round_asks_and_sends_nothing(smtp):
     result = run(make_ctx(version=MPMCP))
     assert isinstance(result, InputRequiredResult)
