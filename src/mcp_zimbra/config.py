@@ -52,6 +52,7 @@ FOLDER_NAMES = {
     "\\Trash": tuple(os.environ["TRASH_FOLDER_NAMES"].split(",")),
     "\\Junk": tuple(os.environ["JUNK_FOLDER_NAMES"].split(",")),
     "\\Drafts": tuple(os.environ["DRAFTS_FOLDER_NAMES"].split(",")),
+    "\\Sent": tuple(os.environ["SENT_FOLDER_NAMES"].split(",")),
 }
 
 FILENAME_PATTERN = re.compile(os.environ["FILENAME_PATTERN"])

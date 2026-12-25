@@ -4,19 +4,23 @@ import json
 import logging
 import smtplib
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 
 from fastmcp import Context
 from fastmcp.server.elicitation import AcceptedElicitation
+from imap_tools import MailBox
 from mcp.types import (
     ElicitRequest,
     ElicitRequestFormParams,
     ElicitResult,
     InputRequiredResult,
 )
-from mcp_zimbra.common import _get_credentials
+
+from mcp_zimbra.common import _find_folder, _get_credentials
 from mcp_zimbra.config import (
     CANCEL,
     CONFIRM_KEY,
+    IMAP_HOST,
     MPMCP,
     PREVIEW_CHARS,
     SEND,
@@ -30,10 +34,20 @@ logger = logging.getLogger(__name__)
 send_limiter = SendLimiter(max_failures=20, window_seconds=3600)
 
 
+def _save_to_sent(email_address: str, password: str, message: EmailMessage) -> None:
+    with MailBox(IMAP_HOST, timeout=10).login(email_address, password) as mailbox:
+        folder = _find_folder(mailbox, "\\Sent")
+        mailbox.append(message.as_bytes(), folder=folder, flag_set=["\\Seen"])
+
+
 def _send(email_address: str, password: str, message: EmailMessage) -> None:
     with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as server:
         server.login(email_address, password)
         server.send_message(message)
+    try:
+        _save_to_sent(email_address, password, message)
+    except Exception:
+        logger.exception("Email sent, but not saved in the Sent folder")
 
 
 def _fingerprint(to, subject, body) -> str:
@@ -125,6 +139,8 @@ async def send_email(
     message["From"] = email_address
     message["To"] = to
     message["Subject"] = subject
+    message["Date"] = formatdate(localtime=True)
+    message["Message-ID"] = make_msgid(domain=email_address.split("@")[1])
     message.set_content(body)  # the body stays plain text
     await asyncio.to_thread(_send, email_address, password, message)
     send_limiter.record_send(email_address)

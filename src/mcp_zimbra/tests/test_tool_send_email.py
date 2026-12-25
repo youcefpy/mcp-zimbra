@@ -41,14 +41,28 @@ def answer(choice="Send", action="accept"):
     return {"confirm": ElicitResult(action=action, content={"choice": choice})}
 
 
+def folder(name, *flags):
+    return SimpleNamespace(name=name, flags=flags)
+
+
 @pytest.fixture
 def smtp(monkeypatch):
     monkeypatch.setitem(auth.accounts, "valid-token", (ACCOUNT[0], encrypt(ACCOUNT[1])))
     with patch.object(common, "get_access_token") as get_token, \
-         patch.object(send_emails.smtplib, "SMTP_SSL") as smtp_class:
+         patch.object(send_emails.smtplib, "SMTP_SSL") as smtp_class, \
+         patch.object(send_emails, "MailBox") as mailbox_class:
         get_token.return_value = SimpleNamespace(token="valid-token")
         server = smtp_class.return_value.__enter__.return_value
-        yield SimpleNamespace(cls=smtp_class, server=server, get_token=get_token)
+        login = mailbox_class.return_value.login
+        box = login.return_value.__enter__.return_value
+        box.folder.list.return_value = [folder("INBOX"), folder("Sent", "\\Sent")]
+        yield SimpleNamespace(
+            cls=smtp_class,
+            server=server,
+            get_token=get_token,
+            imap_login=login,
+            box=box,
+        )
 
 
 def test_sends_after_the_user_accepts(smtp):
@@ -66,6 +80,37 @@ def test_message_content(smtp):
     assert message["To"] == "bob@example.com"
     assert message["Subject"] == "Hello"
     assert "Hi Bob" in message.get_content()
+    assert message["Date"]
+    assert message["Message-ID"].endswith(f"@{ACCOUNT[0].split('@')[1]}>")
+
+
+def test_sent_email_is_copied_to_the_sent_folder(smtp):
+    run(make_ctx())
+    message = smtp.server.send_message.call_args.args[0]
+    smtp.imap_login.assert_called_once_with(*ACCOUNT)
+    smtp.box.append.assert_called_once_with(
+        message.as_bytes(), folder="Sent", flag_set=["\\Seen"]
+    )
+
+
+def test_sent_folder_is_found_by_name_without_the_flag(smtp):
+    smtp.box.folder.list.return_value = [folder("INBOX"), folder("Envoyés")]
+    run(make_ctx())
+    assert smtp.box.append.call_args.kwargs["folder"] == "Envoyés"
+
+
+def test_no_copy_when_smtp_fails(smtp):
+    smtp.server.send_message.side_effect = OSError("smtp down")
+    with pytest.raises(OSError):
+        run(make_ctx())
+    smtp.box.append.assert_not_called()
+
+
+def test_still_sent_when_the_copy_fails(smtp, caplog):
+    smtp.box.append.side_effect = OSError("imap down")
+    assert run(make_ctx())["status"] == "sent"
+    smtp.server.send_message.assert_called_once()
+    assert "not saved in the Sent folder" in caplog.text
 
 
 def test_confirmation_shows_recipient_subject_and_body(smtp):
@@ -79,6 +124,7 @@ def test_confirmation_shows_recipient_subject_and_body(smtp):
 def test_nothing_is_sent_when_the_user_refuses(smtp, action):
     result = run(make_ctx(action))
     smtp.server.send_message.assert_not_called()
+    smtp.box.append.assert_not_called()
     assert result["status"] == "cancelled"
 
 

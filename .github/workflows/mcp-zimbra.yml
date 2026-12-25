@@ -39,6 +39,7 @@ jobs:
       TRASH_FOLDER_NAMES: trash,corbeille
       JUNK_FOLDER_NAMES: junk,spam,indésirables
       DRAFTS_FOLDER_NAMES: drafts,brouillons
+      SENT_FOLDER_NAMES: sent,envoyés
       TEST_ACCOUNT_EMAIL: user@example.com
       TEST_ACCOUNT_PASSWORD: secret
       ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

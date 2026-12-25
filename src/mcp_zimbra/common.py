@@ -52,10 +52,6 @@ def _decode_attachment(
     return content, attachment_name
 
 
-
-
-
-
 def _find_folder(mailbox: Any, flag: str) -> str:
     folders = list(mailbox.folder.list())
     for folder in folders:
