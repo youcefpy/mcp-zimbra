@@ -7,25 +7,17 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
 from fastmcp import Context
-from fastmcp.server.elicitation import AcceptedElicitation
 from imap_tools import MailBox
-from mcp.types import (
-    ElicitRequest,
-    ElicitRequestFormParams,
-    ElicitResult,
-    InputRequiredResult,
-)
+from mcp.types import InputRequiredResult
 
-from mcp_zimbra.common import EMAIL_PATTERN, _find_folder, _get_credentials, _preview
-from mcp_zimbra.config import (
-    CANCEL,
-    CONFIRM_KEY,
-    IMAP_HOST,
-    MPMCP,
-    SEND,
-    SMTP_HOST,
-    SMTP_PORT,
+from mcp_zimbra.common import (
+    EMAIL_PATTERN,
+    _confirm,
+    _find_folder,
+    _get_credentials,
+    _preview,
 )
+from mcp_zimbra.config import IMAP_HOST, SEND, SMTP_HOST, SMTP_PORT
 from mcp_zimbra.ratelimit import SendLimiter
 
 logger = logging.getLogger(__name__)
@@ -74,63 +66,6 @@ def _fingerprint(to, subject, body) -> str:
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def _confirmation_request(question: str, state: str) -> InputRequiredResult:
-    params = ElicitRequestFormParams(
-        message=question,
-        requested_schema={
-            "type": "object",
-            "properties": {"choice": {"type": "string", "enum": [SEND, CANCEL]}},
-            "required": ["choice"],
-        },
-    )
-    return InputRequiredResult(
-        result_type="input_required",
-        input_requests={
-            CONFIRM_KEY: ElicitRequest(method="elicitation/create", params=params)
-        },
-        request_state=state,
-    )
-
-
-async def _confirm_sending(
-    ctx: Context, question: str, fingerprint: str
-) -> bool | InputRequiredResult:
-    """Ask the user, the way the connection allows it."""
-    request_context = ctx.request_context
-    if request_context is None:
-        raise RuntimeError("No request context, so nothing was sent")
-    if request_context.protocol_version >= MPMCP:
-        responses = ctx.input_responses
-        if responses is None:
-            return _confirmation_request(question, fingerprint)
-        if ctx.request_state != fingerprint:
-            raise ValueError(
-                "The email changed after it was confirmed; nothing was sent"
-            )
-        answer = responses.get(CONFIRM_KEY)
-        return (
-            isinstance(answer, ElicitResult)
-            and answer.action == "accept"
-            and (answer.content or {}).get("choice") == SEND
-        )
-
-    try:
-        legacy_answer = await ctx.elicit(
-            question,
-            response_type=[SEND, CANCEL],
-        )
-    except Exception as error:
-        logger.exception("Elicitation failed")
-        raise RuntimeError(
-            "Could not ask for confirmation, so nothing was sent"
-        ) from error
-
-    return (
-        isinstance(legacy_answer, AcceptedElicitation)
-        and legacy_answer.data == SEND
-    )
-
-
 async def send_email(
     to: str, subject: str, body: str, ctx: Context
 ) -> dict | InputRequiredResult:
@@ -149,8 +84,8 @@ async def send_email(
     _check_limit(email_address)
 
     question = f"Send this email?\nTo: {to}\nSubject: {subject}\n\n{_preview(body)}"
-    confirmed = await _confirm_sending(
-        ctx, question, _fingerprint(to, subject, body)
+    confirmed = await _confirm(
+        ctx, question, _fingerprint(to, subject, body), SEND
     )
     if isinstance(confirmed, InputRequiredResult):
         return confirmed

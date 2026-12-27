@@ -39,7 +39,6 @@ SEND = _env("SEND_LABEL", "Send")
 CANCEL = _env("CANCEL_LABEL", "Cancel")
 DELETE = _env("DELETE_LABEL", "Delete")
 CONFIRM_KEY = _env("CONFIRM_KEY", "confirm")
-MPMCP = _env("MCP_PROTOCOL_VERSION", "2026-07-28")
 
 # Always allowed. The ALLOWED_REDIRECT_URIS variable adds others.
 ALLOWED_REDIRECT_URIS = {

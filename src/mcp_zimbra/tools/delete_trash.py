@@ -12,6 +12,7 @@ from mcp_zimbra.common import (
     _list_trash,
     _question,
 )
+from mcp_zimbra.config import DELETE
 
 
 async def delete_trash(ctx: Context) -> dict | InputRequiredResult:
@@ -27,7 +28,7 @@ async def delete_trash(ctx: Context) -> dict | InputRequiredResult:
 
     # Ties the answer to the exact messages that were in the Trash
     fingerprint = hashlib.sha256("|".join(["delete_trash", *uids]).encode()).hexdigest()
-    confirmed = await _confirm(ctx, _question(len(uids), shown), fingerprint)
+    confirmed = await _confirm(ctx, _question(len(uids), shown), fingerprint, DELETE)
     if isinstance(confirmed, InputRequiredResult):
         return confirmed
     if not confirmed:

@@ -8,9 +8,9 @@ import pytest
 from fastmcp.server.elicitation import AcceptedElicitation
 from imap_tools import MailMessage
 from mcp.types import ElicitResult, InputRequiredResult
+from mcp.types.version import LATEST_MODERN_VERSION
 
 from mcp_zimbra import common
-from mcp_zimbra.config import MPMCP
 from mcp_zimbra.ratelimit import SendLimiter
 from mcp_zimbra.tools import send_drafts, send_emails
 
@@ -206,16 +206,17 @@ def test_hourly_limit_is_shared_with_send_email(box):
 @pytest.mark.parametrize("edited", [False, True])
 def test_modern_flow_sends_only_what_was_confirmed(box, edited):
     box.add("7")
-    first = run(make_ctx(version=MPMCP), draft_id="<1@example.com>")
+    first = run(make_ctx(version=LATEST_MODERN_VERSION), draft_id="<1@example.com>")
     assert isinstance(first, InputRequiredResult)
     box.smtp.send_message.assert_not_called()
     if edited:
         box.add("7", body="Another text")
     responses = {"confirm": ElicitResult(action="accept", content={"choice": "Send"})}
-    ctx = make_ctx(version=MPMCP, responses=responses, state=first.request_state)
+    ctx = make_ctx(version=LATEST_MODERN_VERSION, responses=responses, state=first.request_state)
     if edited:
-        with pytest.raises(ValueError, match="changed"):
-            run(ctx, draft_id="<1@example.com>")
+        again = run(ctx, draft_id="<1@example.com>")
+        assert isinstance(again, InputRequiredResult)  # asked again, with the new text
+        assert "Another text" in again.input_requests["confirm"].params.message
         box.smtp.send_message.assert_not_called()
     else:
         assert run(ctx, draft_id="<1@example.com>")["status"] == "sent"

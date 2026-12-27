@@ -10,9 +10,9 @@ from fastmcp.server.elicitation import (
     DeclinedElicitation,
 )
 from mcp.types import ElicitResult, InputRequiredResult
+from mcp.types.version import LATEST_MODERN_VERSION
 
 from mcp_zimbra import common
-from mcp_zimbra.config import MPMCP
 from mcp_zimbra.crypto import encrypt
 from mcp_zimbra.login import auth
 from mcp_zimbra.ratelimit import SendLimiter
@@ -169,7 +169,7 @@ def test_missing_token_is_rejected(smtp):
         run(make_ctx())
 
 def test_modern_first_round_asks_and_sends_nothing(smtp):
-    result = run(make_ctx(version=MPMCP))
+    result = run(make_ctx(version=LATEST_MODERN_VERSION))
     assert isinstance(result, InputRequiredResult)
     assert result.request_state
     assert "bob@example.com" in result.input_requests["confirm"].params.message
@@ -177,8 +177,8 @@ def test_modern_first_round_asks_and_sends_nothing(smtp):
 
 
 def test_modern_second_round_sends_after_send(smtp):
-    first = run(make_ctx(version=MPMCP))
-    result = run(make_ctx(version=MPMCP, responses=answer(),
+    first = run(make_ctx(version=LATEST_MODERN_VERSION))
+    result = run(make_ctx(version=LATEST_MODERN_VERSION, responses=answer(),
                           state=first.request_state))
     assert result["status"] == "sent"
     smtp.server.send_message.assert_called_once()
@@ -186,18 +186,19 @@ def test_modern_second_round_sends_after_send(smtp):
 
 @pytest.mark.parametrize("choice, action", [("Cancel", "accept"), ("Send", "decline")])
 def test_modern_nothing_is_sent_when_refused(smtp, choice, action):
-    first = run(make_ctx(version=MPMCP))
-    result = run(make_ctx(version=MPMCP, responses=answer(choice, action),
+    first = run(make_ctx(version=LATEST_MODERN_VERSION))
+    result = run(make_ctx(version=LATEST_MODERN_VERSION, responses=answer(choice, action),
                           state=first.request_state))
     assert result["status"] == "cancelled"
     smtp.server.send_message.assert_not_called()
 
 
-def test_modern_email_changed_after_confirmation_is_refused(smtp):
-    first = run(make_ctx(version=MPMCP))
-    ctx = make_ctx(version=MPMCP, responses=answer(), state=first.request_state)
-    with pytest.raises(ValueError, match="changed"):
-        run(ctx, body="A different body")
+def test_modern_email_changed_after_confirmation_is_confirmed_again(smtp):
+    first = run(make_ctx(version=LATEST_MODERN_VERSION))
+    ctx = make_ctx(version=LATEST_MODERN_VERSION, responses=answer(), state=first.request_state)
+    again = run(ctx, body="A different body")
+    assert isinstance(again, InputRequiredResult)
+    assert "A different body" in again.input_requests["confirm"].params.message
     smtp.server.send_message.assert_not_called()
 
 

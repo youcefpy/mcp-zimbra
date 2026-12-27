@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+import logging
 import re
 from itertools import islice
 from typing import Any
@@ -16,6 +17,7 @@ from mcp_zimbra.auth import ZimbraAuth
 from mcp_zimbra.config import (
     CANCEL,
     CHUNK,
+    CONFIRM_KEY,
     DELETE,
     FOLDER_NAMES,
     IMAP_HOST,
@@ -24,6 +26,7 @@ from mcp_zimbra.config import (
     PREVIEW_CHARS,
 )
 
+logger = logging.getLogger(__name__)
 auth = ZimbraAuth()
 EMAIL_PATTERN = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 
@@ -63,7 +66,8 @@ def _find_folder(mailbox: Any, flag: str) -> str:
     for folder in folders:
         if folder.name.lower() in FOLDER_NAMES[flag]:
             return folder.name
-    raise RuntimeError(f"Folder not found: {flag}")
+    name = flag.removeprefix("\\")
+    raise RuntimeError(f"{name} folder not found on this mailbox")
  
  
 def _has_exact_addresses(message: Any, filters: dict[str, Any]) -> bool:
@@ -121,37 +125,47 @@ def _question_delete_trash(folder: str, messages: list[Any], more: bool) -> str:
  
  
 async def _confirm(
-    ctx: Context, question: str, fingerprint: str
+    ctx: Context, question: str, fingerprint: str, accept: str
 ) -> bool | InputRequiredResult:
-    """Return True or False, or the question the client still has to answer."""
+    """Ask the user, the way the connection allows it.
+
+    Return True only if the user picked accept, or the question the client still
+    has to answer. The fingerprint identifies exactly what is confirmed.
+    """
     request = ctx.request_context
     if request is None:
-        raise RuntimeError("No request context")
- 
+        raise RuntimeError("No request context, so nothing was done")
+
     if request.protocol_version not in MODERN_PROTOCOL_VERSIONS:
-        result = await ctx.elicit(question, response_type=[DELETE, CANCEL])
-        return isinstance(result, AcceptedElicitation) and result.data == DELETE
- 
-    answer = (ctx.input_responses or {}).get("confirm")
-    # The fingerprint ties the answer to the exact messages that were shown
+        try:
+            result = await ctx.elicit(question, response_type=[accept, CANCEL])
+        except Exception as error:
+            logger.exception("Elicitation failed")
+            raise RuntimeError(
+                "Could not ask for confirmation, so nothing was done"
+            ) from error
+        return isinstance(result, AcceptedElicitation) and result.data == accept
+
+    answer = (ctx.input_responses or {}).get(CONFIRM_KEY)
+    # An answer about something else than what is shown now: ask again
     if answer is not None and ctx.request_state == fingerprint:
         return (
             isinstance(answer, ElicitResult)
             and answer.action == "accept"
-            and (answer.content or {}).get("choice") == DELETE
+            and (answer.content or {}).get("choice") == accept
         )
     schema = {
         "type": "object",
-        "properties": {"choice": {"type": "string", "enum": [DELETE, CANCEL]}},
+        "properties": {"choice": {"type": "string", "enum": [accept, CANCEL]}},
         "required": ["choice"],
     }
     params = ElicitRequestFormParams(message=question, requested_schema=schema)
     return InputRequiredResult(
-        input_requests={"confirm": ElicitRequest(params=params)},
+        input_requests={CONFIRM_KEY: ElicitRequest(params=params)},
         request_state=fingerprint,
     )
- 
- 
+
+
 async def _delete(
     ctx: Context, folder_flag: str | None, filters: dict[str, Any]
 ) -> dict | InputRequiredResult:
@@ -167,7 +181,8 @@ async def _delete(
     uids = [message.uid for message in batch]
     fingerprint = hashlib.sha256("|".join([folder, *uids]).encode()).hexdigest()
  
-    confirmed = await _confirm(ctx, _question_delete_trash(folder, batch, more), fingerprint)
+    question = _question_delete_trash(folder, batch, more)
+    confirmed = await _confirm(ctx, question, fingerprint, DELETE)
     if isinstance(confirmed, InputRequiredResult):
         return confirmed
     if not confirmed:

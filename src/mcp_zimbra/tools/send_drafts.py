@@ -13,13 +13,14 @@ from mcp.types import InputRequiredResult
 
 from mcp_zimbra.common import (
     EMAIL_PATTERN,
+    _confirm,
     _filters,
     _get_credentials,
     _move_to_trash,
     _preview,
     _search,
 )
-from mcp_zimbra.config import IMAP_HOST, MAX_SHOWN
+from mcp_zimbra.config import IMAP_HOST, MAX_SHOWN, SEND
 from mcp_zimbra.tools import send_emails
 from mcp_zimbra.tools.read_emails import _html_to_text
 
@@ -135,7 +136,7 @@ async def send_draft(
 
     raw = draft.obj.as_bytes()
     fingerprint = hashlib.sha256(f"{folder}|{draft.uid}|".encode() + raw).hexdigest()
-    confirmed = await send_emails._confirm_sending(ctx, _question(draft), fingerprint)
+    confirmed = await _confirm(ctx, _question(draft), fingerprint, SEND)
     if isinstance(confirmed, InputRequiredResult):
         return confirmed
     if not confirmed:
