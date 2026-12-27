@@ -24,6 +24,7 @@ You sign in with your own mailbox on a login page served by this server, so your
 | `read_email` | Reads one email, without marking it as read. Long bodies are truncated. | `uid` (from `search_emails`) | No |
 | `create_draft` | Saves a draft in the Drafts folder. Nothing is sent. | `to`, `subject`, `body` | No |
 | `send_email` | Sends an email to one recipient. | `to`, `subject`, `body` | **Yes** |
+| `send_draft` | Sends an existing draft as it is now, including your changes in the webmail, then moves the draft to the Trash. | `draft_id` (from `create_draft`), or `to` and `subject` | **Yes** |
 | `delete_emails` | Moves inbox emails to the Trash. | `subject`, `on` (at least one) | **Yes** |
 | `delete_drafts` | Moves drafts to the Trash. Without a filter, targets all drafts. | `recipient`, `subject`, `on` | **Yes** |
 | `delete_spams` | Moves spam to the Trash. Without a filter, targets the whole spam folder. | `sender`, `text`, `on` | **Yes** |

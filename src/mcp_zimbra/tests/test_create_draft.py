@@ -1,3 +1,4 @@
+import asyncio
 import email
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -14,6 +15,10 @@ FOLDERS = [
     SimpleNamespace(name="INBOX", flags=("\\HasNoChildren",)),
     SimpleNamespace(name="Brouillons", flags=("\\HasNoChildren", "\\Drafts")),
 ]
+
+
+def create_draft(to, subject, body):
+    return asyncio.run(create_drafts.create_draft(to, subject, body))
 
 
 @pytest.fixture
@@ -34,13 +39,13 @@ def saved_message(mailbox):
 
 
 def test_saves_the_draft_in_the_drafts_folder(mailbox):
-    result = create_drafts.create_draft("bob@example.com", "Hello", "Hi Bob")
+    result = create_draft("bob@example.com", "Hello", "Hi Bob")
     assert mailbox.box.append.call_args.kwargs["folder"] == "Brouillons"
     assert result["status"] == "draft_saved"
 
 
 def test_draft_content_and_flag(mailbox):
-    create_drafts.create_draft("bob@example.com", "Hello", "Hi Bob")
+    create_draft("bob@example.com", "Hello", "Hi Bob")
     message = saved_message(mailbox)
     assert message["To"] == "bob@example.com"
     assert message["From"] == ACCOUNT[0]
@@ -51,20 +56,20 @@ def test_draft_content_and_flag(mailbox):
 
 def test_nothing_is_sent(mailbox):
     with patch("smtplib.SMTP") as smtp, patch("smtplib.SMTP_SSL") as smtp_ssl:
-        create_drafts.create_draft("bob@example.com", "Hello", "Hi Bob")
+        create_draft("bob@example.com", "Hello", "Hi Bob")
     smtp.assert_not_called()
     smtp_ssl.assert_not_called()
 
 
 def test_logs_in_with_the_token_owner_credentials(mailbox):
-    create_drafts.create_draft("bob@example.com", "Hello", "Hi Bob")
+    create_draft("bob@example.com", "Hello", "Hi Bob")
     mailbox.cls.return_value.login.assert_called_once_with(*ACCOUNT)
 
 
 def test_missing_drafts_folder_raises_a_clear_error(mailbox):
     mailbox.box.folder.list.return_value = [FOLDERS[0]]
     with pytest.raises(RuntimeError, match="Drafts folder"):
-        create_drafts.create_draft("bob@example.com", "Hello", "Hi Bob")
+        create_draft("bob@example.com", "Hello", "Hi Bob")
 
 
 @pytest.mark.parametrize(
@@ -72,23 +77,28 @@ def test_missing_drafts_folder_raises_a_clear_error(mailbox):
 )
 def test_invalid_recipient_is_rejected_before_any_connection(mailbox, bad_to):
     with pytest.raises(ValueError):
-        create_drafts.create_draft(bad_to, "Hello", "Hi Bob")
+        create_draft(bad_to, "Hello", "Hi Bob")
     mailbox.cls.assert_not_called()
 
 
 def test_newline_in_subject_is_rejected(mailbox):
     with pytest.raises(ValueError):
-        create_drafts.create_draft("bob@example.com", "Hi\nBcc: x@y.com", "Body")
+        create_draft("bob@example.com", "Hi\nBcc: x@y.com", "Body")
     mailbox.cls.assert_not_called()
 
 
 def test_unknown_token_is_rejected(mailbox):
     mailbox.get_token.return_value = SimpleNamespace(token="unknown")
     with pytest.raises(PermissionError):
-        create_drafts.create_draft("bob@example.com", "Hello", "Hi Bob")
+        create_draft("bob@example.com", "Hello", "Hi Bob")
 
 
 def test_missing_token_is_rejected(mailbox):
     mailbox.get_token.return_value = None
     with pytest.raises(PermissionError):
-        create_drafts.create_draft("bob@example.com", "Hello", "Hi Bob")
+        create_draft("bob@example.com", "Hello", "Hi Bob")
+
+
+def test_draft_id_is_the_message_id(mailbox):
+    result = create_draft("bob@example.com", "Hello", "Hi Bob")
+    assert result["draft_id"] == saved_message(mailbox)["Message-ID"]

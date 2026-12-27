@@ -26,12 +26,10 @@ jobs:
       MCP_PROTOCOL_VERSION: "2026-07-28"
       MAX_BODY_CHARS: "10000"
       MAX_LIMIT: "50"
-      MAX_ATTACHMENT_BYTES: "5242880"
       PREVIEW_CHARS: "500"
       MAX_BATCH: "50"
       MAX_SHOWN: "10"
       CHUNK: "200"
-      FILENAME_PATTERN: '^[\w][\w .\-()]{0,99}$'
       SEND_LABEL: Send
       CANCEL_LABEL: Cancel
       DELETE_LABEL: Delete

@@ -1,5 +1,4 @@
 import os
-import re
 
 from dotenv import load_dotenv
 
@@ -19,7 +18,6 @@ SMTP_PORT = _env_int("SMTP_PORT")
 REQUEST_TTL_SECONDS = _env_int("REQUEST_TTL_SECONDS")
 MAX_BODY_CHARS = _env_int("MAX_BODY_CHARS")
 MAX_LIMIT = _env_int("MAX_LIMIT")
-MAX_ATTACHMENT_BYTES = _env_int("MAX_ATTACHMENT_BYTES")
 PREVIEW_CHARS = _env_int("PREVIEW_CHARS")
 MAX_BATCH = _env_int("MAX_BATCH")
 MAX_SHOWN = _env_int("MAX_SHOWN")
@@ -54,5 +52,3 @@ FOLDER_NAMES = {
     "\\Drafts": tuple(os.environ["DRAFTS_FOLDER_NAMES"].split(",")),
     "\\Sent": tuple(os.environ["SENT_FOLDER_NAMES"].split(",")),
 }
-
-FILENAME_PATTERN = re.compile(os.environ["FILENAME_PATTERN"])

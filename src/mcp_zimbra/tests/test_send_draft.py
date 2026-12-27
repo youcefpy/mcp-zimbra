@@ -1,0 +1,221 @@
+import asyncio
+import re
+from email.message import EmailMessage
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from fastmcp.server.elicitation import AcceptedElicitation
+from imap_tools import MailMessage
+from mcp.types import ElicitResult, InputRequiredResult
+
+from mcp_zimbra import common
+from mcp_zimbra.config import MPMCP
+from mcp_zimbra.ratelimit import SendLimiter
+from mcp_zimbra.tools import send_drafts, send_emails
+
+ME = "me@example.com"
+FOLDERS = [
+    SimpleNamespace(name="Brouillons", flags=("\\Drafts",)),
+    SimpleNamespace(name="Envoyés", flags=("\\Sent",)),
+    SimpleNamespace(name="Corbeille", flags=("\\Trash",)),
+]
+
+
+class Mailbox:
+    """Fake IMAP mailbox that applies the search criteria to its drafts."""
+
+    def __init__(self):
+        self.drafts = {}
+        self.sent, self.trash = [], []
+        self.folder = SimpleNamespace(list=lambda: FOLDERS, set=lambda name: None)
+        self.move_error = None
+
+    def login(self, *credentials):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *error):
+        return None
+
+    def add(self, uid, to="bob@example.com", subject="Hello", body="Hi Bob",
+            draft_id="<1@example.com>", file=None, **headers):
+        message = EmailMessage()
+        message["From"], message["To"], message["Subject"] = ME, to, subject
+        if draft_id:
+            message["Message-ID"] = draft_id
+        for name, value in headers.items():
+            message[name.replace("_", "-")] = value
+        message.set_content(body)
+        if file:
+            message.add_attachment(
+                file, maintype="application", subtype="pdf", filename="cv.pdf"
+            )
+        self.drafts[uid] = message.as_bytes()
+
+    def fetch(self, criteria, **options):
+        text = str(criteria)
+        for uid, raw in list(self.drafts.items()):
+            message = MailMessage([(f"1 (UID {uid} FLAGS ())".encode(), raw)])
+            wanted = {
+                "UID ": uid,
+                'HEADER "Message-ID" ': message.obj["Message-ID"] or "",
+                "SUBJECT ": message.subject,
+                "TO ": ",".join(message.to),
+            }
+            found = [
+                re.search(re.escape(key) + r'"?([^")]+)', text) for key in wanted
+            ]
+            if all(m is None or m[1] in v for m, v in zip(found, wanted.values())):
+                yield message
+
+    def append(self, raw, folder, flag_set):
+        self.sent.append((folder, raw))
+
+    def move(self, uids, folder):
+        if self.move_error:
+            raise self.move_error
+        self.trash += [(folder, uid) for uid in uids]
+        for uid in uids:
+            del self.drafts[uid]
+
+
+@pytest.fixture
+def box(monkeypatch):
+    monkeypatch.setattr(common, "get_access_token", lambda: SimpleNamespace(token="t"))
+    monkeypatch.setattr(common.auth, "get_credentials", lambda token: (ME, "x"))
+    monkeypatch.setattr(send_emails, "send_limiter", SendLimiter(3, 3600))
+    mailbox = Mailbox()
+    for module in (common, send_drafts, send_emails):
+        monkeypatch.setattr(module, "MailBox", lambda *args, **options: mailbox)
+    with patch.object(send_emails.smtplib, "SMTP_SSL") as smtp:
+        mailbox.smtp = smtp.return_value.__enter__.return_value
+        yield mailbox
+
+
+def make_ctx(choice="Send", version="2025-11-25", responses=None, state=None):
+    ctx = MagicMock(input_responses=responses, request_state=state)
+    ctx.request_context.protocol_version = version
+    ctx.elicit = AsyncMock(return_value=AcceptedElicitation(data=choice))
+    return ctx
+
+
+def run(ctx=None, **values):
+    return asyncio.run(send_drafts.send_draft(ctx or make_ctx(), **values))
+
+
+def test_draft_goes_from_drafts_to_sent(box):
+    box.add("7")
+    box.add("8", draft_id="<2@example.com>")
+    result = run(draft_id="<1@example.com>")
+    assert result["status"] == "sent" and result["draft_removed"]
+    message = box.smtp.send_message.call_args.args[0]
+    assert message["To"] == "bob@example.com"
+    assert message["From"] == ME
+    assert message["Date"]
+    assert "Hi Bob" in message.get_content()
+    assert [folder for folder, _ in box.sent] == ["Envoyés"]
+    assert box.trash == [("Corbeille", "7")]  # the other draft is not touched
+    assert list(box.drafts) == ["8"]
+
+
+def test_draft_edited_in_the_webmail_is_found_and_sent_as_it_is_now(box):
+    box.add("9", body="New text", draft_id="<new@webmail>", file=b"%PDF")
+    ctx = make_ctx()
+    run(ctx, draft_id="<1@example.com>", to="bob@example.com", subject="Hello")
+    question = ctx.elicit.call_args.args[0]
+    assert "New text" in question and "cv.pdf (4 bytes)" in question
+    message = box.smtp.send_message.call_args.args[0]
+    assert "New text" in message.get_body().get_content()
+    [part] = message.iter_attachments()
+    assert part.get_content() == b"%PDF"
+
+
+def test_several_matches_send_nothing(box):
+    box.add("7")
+    box.add("8", draft_id="<2@example.com>")
+    ctx = make_ctx()
+    with pytest.raises(ValueError, match="Several drafts") as error:
+        run(ctx, to="bob@example.com", subject="Hello")
+    assert "<2@example.com>" in str(error.value)
+    ctx.elicit.assert_not_called()
+
+
+@pytest.mark.parametrize("values", [
+    {}, {"draft_id": "<unknown@x>"}, {"subject": "Hello\r\nx"},
+])
+def test_bad_or_unknown_draft_is_refused(box, values):
+    box.add("7")
+    with pytest.raises(ValueError):
+        run(**values)
+    box.smtp.send_message.assert_not_called()
+
+
+@pytest.mark.parametrize("extra", [
+    {"to": "bob@example.com, eve@example.com"},
+    {"Cc": "eve@example.com"},
+    {"Bcc": "eve@example.com"},
+    {"to": ""},
+])
+def test_only_one_recipient_is_allowed(box, extra):
+    box.add("7", **extra)
+    with pytest.raises(ValueError, match="one recipient"):
+        run(draft_id="<1@example.com>")
+    box.smtp.send_message.assert_not_called()
+
+
+def test_resent_headers_cannot_change_the_recipient(box):
+    box.add("7", Resent_To="eve@example.com", Resent_Date="Mon, 1 Jan 2024 10:00:00 +0000")
+    run(draft_id="<1@example.com>")
+    message = box.smtp.send_message.call_args.args[0]
+    assert not [name for name in message if name.lower().startswith("resent")]
+
+
+def test_draft_is_kept_when_the_user_refuses(box):
+    box.add("7")
+    assert run(make_ctx("Cancel"), draft_id="<1@example.com>")["status"] == "cancelled"
+    box.smtp.send_message.assert_not_called()
+    assert list(box.drafts) == ["7"]
+
+
+def test_draft_is_kept_when_sending_fails(box):
+    box.add("7")
+    box.smtp.send_message.side_effect = OSError("smtp down")
+    with pytest.raises(OSError):
+        run(draft_id="<1@example.com>")
+    assert list(box.drafts) == ["7"]
+
+
+def test_still_sent_when_the_draft_cannot_be_removed(box):
+    box.add("7")
+    box.move_error = OSError("imap down")
+    result = run(draft_id="<1@example.com>")
+    assert result["status"] == "sent" and not result["draft_removed"]
+
+
+def test_hourly_limit_is_shared_with_send_email(box):
+    box.add("7")
+    for _ in range(3):
+        send_emails.send_limiter.record_send(ME)
+    with pytest.raises(RuntimeError, match="limit"):
+        run(draft_id="<1@example.com>")
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_modern_flow_sends_only_what_was_confirmed(box, edited):
+    box.add("7")
+    first = run(make_ctx(version=MPMCP), draft_id="<1@example.com>")
+    assert isinstance(first, InputRequiredResult)
+    box.smtp.send_message.assert_not_called()
+    if edited:
+        box.add("7", body="Another text")
+    responses = {"confirm": ElicitResult(action="accept", content={"choice": "Send"})}
+    ctx = make_ctx(version=MPMCP, responses=responses, state=first.request_state)
+    if edited:
+        with pytest.raises(ValueError, match="changed"):
+            run(ctx, draft_id="<1@example.com>")
+        box.smtp.send_message.assert_not_called()
+    else:
+        assert run(ctx, draft_id="<1@example.com>")["status"] == "sent"

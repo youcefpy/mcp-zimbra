@@ -1,15 +1,14 @@
-import re
+import asyncio
 from email.message import EmailMessage
+from email.utils import make_msgid
 
 from imap_tools import MailBox
 
-from mcp_zimbra.common import _decode_attachment, _get_credentials
+from mcp_zimbra.common import EMAIL_PATTERN, _get_credentials
 from mcp_zimbra.config import IMAP_HOST
-from mcp_zimbra.uploads import upload_store
 
 DRAFT_FLAG = "\\Draft"
 FALLBACK_NAMES = {"drafts", "brouillons"}
-EMAIL_PATTERN = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 
 
 def _find_drafts_folder(mailbox) -> str:
@@ -23,12 +22,18 @@ def _find_drafts_folder(mailbox) -> str:
     raise RuntimeError("Drafts folder not found on this mailbox")
 
 
-# furue params of the create_drafts function # attachment_name: str | None = None, # attachment_id: str | None = None
-def create_draft(to: str, subject: str, body: str, 
-    attachment_base64: str | None = None) -> dict:
-    """Save a draft in the Drafts folder. The email is NOT sent.
+def _save_draft(email_address: str, password: str, message: EmailMessage) -> str:
+    with MailBox(IMAP_HOST, timeout=10).login(email_address, password) as mailbox:
+        folder = _find_drafts_folder(mailbox)
+        mailbox.append(message.as_bytes(), folder=folder, flag_set=[DRAFT_FLAG])
+    return folder
+
+
+async def create_draft(to: str, subject: str, body: str) -> dict:
+    """Save a draft in the Drafts folder.
 
     Use it to prepare a message for the user to review and send themselves.
+    To send the draft later, if the user asks for it, use send_draft with the returned draft_id.
     """
     if not EMAIL_PATTERN.match(to):
         raise ValueError("Invalid recipient: provide exactly one email address")
@@ -40,10 +45,14 @@ def create_draft(to: str, subject: str, body: str,
     message["From"] = email_address
     message["To"] = to
     message["Subject"] = subject
+    message["Message-ID"] = make_msgid(domain=email_address.split("@")[1])
     message.set_content(body)
-    
-    with MailBox(IMAP_HOST, timeout=10).login(email_address, password) as mailbox:
-        folder = _find_drafts_folder(mailbox)
-        mailbox.append(message.as_bytes(), folder=folder, flag_set=[DRAFT_FLAG])
+    folder = await asyncio.to_thread(_save_draft, email_address, password, message)
 
-    return {"status": "draft_saved", "folder": folder, "to": to, "subject": subject}
+    return {
+        "status": "draft_saved",
+        "folder": folder,
+        "to": to,
+        "subject": subject,
+        "draft_id": message["Message-ID"],
+    }
