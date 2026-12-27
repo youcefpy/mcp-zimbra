@@ -33,6 +33,14 @@ class FailureLimiter:
         self._purge(key)
         self.failures.setdefault(key, deque()).append(self._clock())
 
+    def cancel_failure(self, key: str) -> None:
+        """Take back the last failure, when the attempt did not really fail."""
+        times = self._purge(key)
+        if times:
+            times.pop()
+        if not times:
+            self.failures.pop(key, None)
+
     def reset(self, key: str) -> None:
         self.failures.pop(key, None)
 

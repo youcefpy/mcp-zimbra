@@ -1,3 +1,4 @@
+import time
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -101,3 +102,25 @@ def test_missing_token_is_rejected(mailbox):
     mailbox.get_token.return_value = None
     with pytest.raises(PermissionError):
         read_emails.read_email("42")
+
+
+@pytest.mark.parametrize(
+    "html, text",
+    [
+        ("<style>p{color:red}</style><p>Hi</p><script>x()</script>", "Hi"),
+        ("<SCRIPT type='a'>if (a < b) x()</SCRIPT >Hi", "Hi"),
+        ("<p>Caf&eacute; &amp; th&#233;</p>", "Caf\u00e9 & th\u00e9"),
+        ("Hi <!-- hidden --> Bob", "Hi  Bob"),
+        ("2 < 3 & 4", "2 < 3 & 4"),
+        ("Hi<script>never closed", "Hi"),
+    ],
+)
+def test_html_to_text(html, text):
+    assert read_emails._html_to_text(html) == text
+
+
+@pytest.mark.parametrize("piece", ["<script>", "<style>x", "<", "<a b='", "<!--", "&#"])
+def test_hostile_html_does_not_freeze_the_server(piece):
+    start = time.perf_counter()
+    read_emails._html_to_text(piece * 5_000)  # took hours with regular expressions
+    assert time.perf_counter() - start < 5

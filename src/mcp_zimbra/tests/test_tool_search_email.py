@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -70,3 +70,19 @@ def test_missing_token_is_rejected(mailbox):
     mailbox.get_token.return_value = None
     with pytest.raises(PermissionError):
         search_emails.search_emails()
+
+
+@pytest.mark.parametrize("name", ["text", "sender"])
+@pytest.mark.parametrize("character", ["\r\n", "\n", "\r", "\0"])
+def test_a_filter_cannot_add_imap_commands(mailbox, name, character):
+    with pytest.raises(ValueError, match="single line"):
+        search_emails.search_emails(**{name: f"x{character}A1 DELETE Archive"})
+    mailbox.cls.assert_not_called()
+
+
+def test_filters_are_sent_to_the_server(mailbox):
+    search_emails.search_emails(text="caf\u00e9", sender="a@b.com", since=date(2026, 12, 1))
+    criteria = str(mailbox.box.fetch.call_args.args[0])
+    assert 'TEXT "caf\u00e9"' in criteria
+    assert 'FROM "a@b.com"' in criteria
+    assert "SINCE 1-Dec-2026" in criteria

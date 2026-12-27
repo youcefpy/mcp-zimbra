@@ -15,6 +15,9 @@ IMAP_PASSWORD = os.getenv("IMAP_PASSWORD")
 SMTP_HOST = os.getenv("SMTP_HOST", "smtp.mail.ovh.net")
 SMTP_PORT = _env_int("SMTP_PORT")
 
+# Only this computer can connect by default. The Docker image uses 0.0.0.0.
+SERVER_HOST = os.getenv("SERVER_HOST", "127.0.0.1")
+
 REQUEST_TTL_SECONDS = _env_int("REQUEST_TTL_SECONDS")
 MAX_BODY_CHARS = _env_int("MAX_BODY_CHARS")
 MAX_LIMIT = _env_int("MAX_LIMIT")

@@ -74,6 +74,7 @@ DATABASE_PATH=data/mcp.db
 | `ENCRYPTION_KEY` | Key used to encrypt mailbox passwords. If it changes, users must sign in again. |
 | `BASE_URL` | Public address of the server, without `/mcp` or a trailing slash |
 | `DATABASE_PATH` | SQLite file that keeps the sessions after a restart. Without it, they stay in memory. |
+| `SERVER_HOST` | Optional. Address the server listens on: `127.0.0.1` by default, `0.0.0.0` in the Docker image. |
 | `FASTMCP_HTTP_ALLOWED_HOSTS` | Public hostnames allowed to reach the server, needed behind a tunnel or proxy |
 | `ALLOWED_REDIRECT_URIS` | Optional. Extra OAuth redirect URIs, separated by commas, for other MCP clients |
 
@@ -86,6 +87,13 @@ uv run --env-file .env python -m mcp_zimbra.server
 ```
 
 The MCP endpoint is `http://localhost:8000/mcp`.
+
+Or with Docker. The image contains neither your `.env` nor your database, so give them when you start it:
+
+```bash
+docker build -t mcp-zimbra .
+docker run -p 127.0.0.1:8000:8000 -v "$(pwd)/.env:/app/.env:ro" -v "$(pwd)/data:/app/data" mcp-zimbra
+```
 
 ### 4. Make it reachable over HTTPS
 

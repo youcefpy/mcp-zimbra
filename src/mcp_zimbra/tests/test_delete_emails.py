@@ -115,3 +115,19 @@ def test_a_changed_list_is_confirmed_again(box):
     _, questions = run(delete_spams, {})
     assert len(questions) == 2
     box.move.assert_called_once_with(["1", "2"], "Trash")
+
+
+@pytest.mark.parametrize(
+    "tool, name",
+    [
+        (delete_emails, "subject"),
+        (delete_drafts, "recipient"),
+        (delete_drafts, "subject"),
+        (delete_spams, "sender"),
+        (delete_spams, "text"),
+    ],
+)
+def test_a_filter_cannot_add_imap_commands(box, tool, name):
+    with pytest.raises(ToolError, match="single line"):
+        run(tool, {name: "x\r\nA1 DELETE Archive"})
+    common.MailBox.assert_not_called()

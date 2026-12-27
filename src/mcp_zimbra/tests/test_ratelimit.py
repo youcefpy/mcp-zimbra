@@ -57,3 +57,19 @@ def test_empty_keys_are_dropped_to_save_memory():
     clock.now = 61
     limiter.is_blocked("a")
     assert "a" not in limiter.failures
+
+
+def test_a_cancelled_failure_does_not_count():
+    limiter, _ = make()
+    for _ in range(3):
+        limiter.record_failure("a")
+    limiter.cancel_failure("a")
+    assert not limiter.is_blocked("a")
+    limiter.record_failure("a")
+    assert limiter.is_blocked("a")
+
+
+def test_cancel_without_any_failure():
+    limiter, _ = make()
+    limiter.cancel_failure("a")
+    assert limiter.failures == {}

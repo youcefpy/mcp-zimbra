@@ -1,0 +1,17 @@
+# Secrets and personal data: never put them in the image
+.env*
+data/
+
+# Rebuilt inside the image, with its own Python version
+.venv/
+.python-version
+
+# Not needed to run the server
+.git/
+.github/
+.vscode/
+.coverage
+**/__pycache__/
+**/.mypy_cache/
+**/.pytest_cache/
+**/.ruff_cache/

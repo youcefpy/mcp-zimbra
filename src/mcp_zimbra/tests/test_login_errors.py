@@ -1,7 +1,10 @@
 """Error cases of the login page: expired request, mail server unreachable."""
+import asyncio
+import time
 from imaplib import IMAP4
 from unittest.mock import patch
 
+import httpx
 import pytest
 from starlette.applications import Starlette
 from starlette.routing import Route
@@ -62,3 +65,44 @@ def test_unreachable_mail_server(provider, flow, web, error):
     # The same request still works once the server is back
     with patch.object(login_module, "verify_credentials", return_value=True):
         assert sign_in(web, rid).status_code == 302
+
+
+def test_attempts_sent_at_the_same_time_are_limited(provider, flow):
+    _, rid = flow
+    calls = []
+
+    def slow_refusal(email, password):
+        calls.append(password)
+        time.sleep(0.1)
+        return False
+
+    async def attack():
+        route = Route("/login", login_module.login_page, methods=["GET", "POST"])
+        transport = httpx.ASGITransport(Starlette(routes=[route]))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as web:
+            data = {"rid": rid, "email": EMAIL, "password": PASSWORD}
+            return await asyncio.gather(*[web.post("/login", data=data) for _ in range(20)])
+
+    with patch.object(login_module, "verify_credentials", slow_refusal):
+        responses = asyncio.run(attack())
+    assert len(calls) == 5
+    assert [r.status_code for r in responses].count(429) == 15
+
+
+def test_a_successful_login_is_not_counted(provider, flow, web):
+    _, rid = flow
+    with patch.object(login_module, "verify_credentials", return_value=True):
+        assert sign_in(web, rid).status_code == 302
+    assert login_module.email_limiter.failures == {}
+    assert login_module.ip_limiter.failures == {}
+
+
+@pytest.mark.parametrize("field", ["email", "password"])
+def test_control_characters_never_reach_the_mail_server(provider, flow, web, field):
+    _, rid = flow
+    data = {"rid": rid, "email": EMAIL, "password": PASSWORD}
+    data[field] += "\r\nA1 NOOP"
+    with patch.object(login_module, "verify_credentials") as check:
+        response = web.post("/login", data=data)
+    assert "Invalid email or password" in response.text
+    check.assert_not_called()

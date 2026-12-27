@@ -113,8 +113,7 @@ async def send_draft(
     """
     if not (draft_id or to or subject):
         raise ValueError("Provide the draft_id, or the recipient and the subject")
-    if any("\n" in value or "\r" in value for value in (draft_id, to, subject) if value):
-        raise ValueError("Each value must be on a single line")
+    _filters(draft_id=draft_id, to=to, subject=subject)  # refuses unsafe values
 
     email_address, password = _get_credentials()
     if send_emails.send_limiter.is_blocked(email_address):

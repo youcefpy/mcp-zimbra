@@ -1,9 +1,8 @@
 from datetime import date
-from typing import Any
 
 from imap_tools import AND, MailBox
 
-from mcp_zimbra.common import _get_credentials
+from mcp_zimbra.common import _filters, _get_credentials
 from mcp_zimbra.config import IMAP_HOST, MAX_LIMIT
 
 
@@ -18,16 +17,10 @@ def search_emails(
     Without any filter, returns the most recently received messages.
     Messages are not marked as read.
     """
+    filters = _filters(text=text, from_=sender, date_gte=since)
     email, password = _get_credentials()
     limit = max(1, min(limit, MAX_LIMIT))
 
-    filters:dict[str,Any] = {}
-    if text:
-        filters["text"] = text
-    if sender:
-        filters["from_"] = sender
-    if since:
-        filters["date_gte"] = since
     criteria = AND(**filters) if filters else "ALL"
 
     with MailBox(IMAP_HOST, timeout=10).login(email, password) as mailbox:

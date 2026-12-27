@@ -2,6 +2,7 @@ import logging
 
 from fastmcp import FastMCP
 
+from mcp_zimbra.config import LOOPBACK_HOSTS, SERVER_HOST
 from mcp_zimbra.login import auth, login_page
 from mcp_zimbra.tools import (
     create_drafts,
@@ -48,7 +49,13 @@ def main():
 
     persist_from_env(auth)
     
-    mcp.run(transport="http", host="127.0.0.1", port=8000)
+    mcp.run(
+        transport="http",
+        host=SERVER_HOST,
+        port=8000,
+        # FastMCP only checks the Host header by default on a loopback address
+        host_origin_protection=None if SERVER_HOST in LOOPBACK_HOSTS else True,
+    )
 
 if __name__ == "__main__":
     main()

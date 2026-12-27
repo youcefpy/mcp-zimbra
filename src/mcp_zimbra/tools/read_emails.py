@@ -1,5 +1,4 @@
-import html as html_lib
-import re
+from html.parser import HTMLParser
 
 from imap_tools import AND, MailBox
 
@@ -7,11 +6,39 @@ from mcp_zimbra.common import _get_credentials
 from mcp_zimbra.config import IMAP_HOST, MAX_BODY_CHARS
 
 
+class _TextExtractor(HTMLParser):
+    """Collect the text of a page, without its scripts and styles."""
+
+    HIDDEN = ("script", "style")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+        self._hidden = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self.HIDDEN:
+            self._hidden = True
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.HIDDEN:
+            self._hidden = False
+
+    def handle_data(self, data: str) -> None:
+        if not self._hidden:
+            self.parts.append(data)
+
+
 def _html_to_text(value: str) -> str:
-    """Very simple HTML to text conversion, for messages without a text part."""
-    value = re.sub(r"(?is)<(script|style).*?>.*?</\1>", "", value)
-    value = re.sub(r"(?s)<[^>]+>", "", value)
-    return html_lib.unescape(value).strip()
+    """Very simple HTML to text conversion, for messages without a text part.
+
+    Uses a parser, not regular expressions: on tags that are never closed, those
+    can take hours, so that one hostile email would freeze the server.
+    """
+    parser = _TextExtractor()
+    parser.feed(value)
+    parser.close()
+    return " ".join(parser.parts).strip()
 
 
 def read_email(uid: str) -> dict:

@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse
 
 from mcp_zimbra.auth import verify_credentials
-from mcp_zimbra.common import auth
+from mcp_zimbra.common import _has_control_characters, auth
 from mcp_zimbra.ratelimit import FailureLimiter
 
 load_dotenv()
@@ -118,21 +118,29 @@ async def login_page(request):
             status_code=429,
         )
 
+    if _has_control_characters(email) or _has_control_characters(password):
+        return HTMLResponse(_render_form(rid, redirect_uri, "Invalid email or password."))
+
+    # Counted before the check: otherwise, attempts sent at the same time would
+    # all pass before the first failure is known
+    email_limiter.record_failure(email_key)
+    ip_limiter.record_failure(ip)
     try:
         valid = await run_in_threadpool(verify_credentials, email, password)
     except (MailboxLoginError, IMAP4.error, OSError):
+        email_limiter.cancel_failure(email_key)
+        ip_limiter.cancel_failure(ip)
         return HTMLResponse(
             _render_form(rid, redirect_uri, "Mail server unreachable. Try again."),
             status_code=503,
         )
 
     if not valid:
-        email_limiter.record_failure(email_key)
-        ip_limiter.record_failure(ip)
         return HTMLResponse(_render_form(rid, redirect_uri, "Invalid email or password."))
     
     email_limiter.reset(email_key)
-    
+    ip_limiter.cancel_failure(ip)
+
     redirect_url = await auth.complete_authorization(rid, (email, password))
 
     return RedirectResponse(redirect_url, status_code=302)

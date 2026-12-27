@@ -25,6 +25,14 @@ from mcp_zimbra.config import (
 auth = ZimbraAuth()
 EMAIL_PATTERN = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
 
+CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _has_control_characters(value: str) -> bool:
+    """A line break would let a value add its own commands to an IMAP request."""
+    return CONTROL_CHARACTERS.search(value) is not None
+
+
 def _get_credentials() -> tuple[str, str]:
     token = get_access_token()
     if token is None:
@@ -155,6 +163,10 @@ async def _delete(
  
  
 def _filters(**values: Any) -> dict[str, Any]:
+    """Keep the filters that are set, and refuse the ones that are unsafe."""
+    for value in values.values():
+        if isinstance(value, str) and _has_control_characters(value):
+            raise ValueError("Each value must be on a single line")
     return {key: value for key, value in values.items() if value}
 
 

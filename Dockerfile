@@ -15,6 +15,9 @@ COPY . .
 # Install the project itself
 RUN uv sync --frozen
 
+# Listen outside the container; 127.0.0.1 would only be reachable from inside it
+ENV SERVER_HOST=0.0.0.0
+
 # Make port 8000 available to the world outside this container (Optional, only for web apps)
 EXPOSE 8000
 
