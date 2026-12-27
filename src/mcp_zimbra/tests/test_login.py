@@ -1,4 +1,5 @@
 import asyncio
+import os
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -13,9 +14,14 @@ from starlette.testclient import TestClient
 from mcp_zimbra import auth as auth_module
 from mcp_zimbra import login as login_module
 from mcp_zimbra.auth import ZimbraAuth
-from mcp_zimbra.config import ACCOUNT, IMAP_HOST, IMAP_PASSWORD, IMAP_USER
+from mcp_zimbra.config import IMAP_HOST
 from mcp_zimbra.crypto import decrypt
 from mcp_zimbra.ratelimit import FailureLimiter
+from mcp_zimbra.tests.account import ACCOUNT
+
+# Optional: a real mailbox, only for the two tests that need one
+IMAP_USER = os.getenv("IMAP_USER")
+IMAP_PASSWORD = os.getenv("IMAP_PASSWORD")
 
 
 @pytest.fixture

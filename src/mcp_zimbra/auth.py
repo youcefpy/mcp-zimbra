@@ -13,6 +13,7 @@ from pydantic import AnyHttpUrl
 
 from mcp_zimbra.config import (
     ALLOWED_REDIRECT_URIS,
+    BASE_URL,
     IMAP_HOST,
     LOOPBACK_HOSTS,
     REQUEST_TTL_SECONDS,
@@ -21,7 +22,7 @@ from mcp_zimbra.crypto import decrypt, encrypt
 
 
 def _extra_allowed_uris() -> set[str]:
-    raw = os.environ["ALLOWED_REDIRECT_URIS"]
+    raw = os.getenv("ALLOWED_REDIRECT_URIS", "")
     return {uri.strip() for uri in raw.split(",") if uri.strip()}
 
 
@@ -36,7 +37,7 @@ class ZimbraAuth(InMemoryOAuthProvider):
 
     def __init__(self, base_url: AnyHttpUrl | None = None):
         if base_url is None:
-            base_url = AnyHttpUrl(os.environ["BASE_URL"])
+            base_url = AnyHttpUrl(BASE_URL)
         super().__init__(
             base_url=base_url,
             client_registration_options=ClientRegistrationOptions(enabled=True),

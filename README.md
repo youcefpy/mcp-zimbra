@@ -69,14 +69,15 @@ DATABASE_PATH=data/mcp.db
 
 | Variable | Description |
 |---|---|
-| `IMAP_HOST` | IMAP server of your provider (SSL/TLS) |
-| `SMTP_HOST`, `SMTP_PORT` | SMTP server of your provider. The connection uses SSL/TLS from the start, usually on port 465. |
+| `IMAP_HOST` | Required. IMAP server of your provider (SSL/TLS) |
+| `SMTP_HOST`, `SMTP_PORT` | `SMTP_HOST` is required. SMTP server of your provider. The connection uses SSL/TLS from the start, on port 465 by default. |
 | `ENCRYPTION_KEY` | Key used to encrypt mailbox passwords. If it changes, users must sign in again. |
 | `BASE_URL` | Public address of the server, without `/mcp` or a trailing slash |
 | `DATABASE_PATH` | SQLite file that keeps the sessions after a restart. Without it, they stay in memory. |
 | `SERVER_HOST` | Optional. Address the server listens on: `127.0.0.1` by default, `0.0.0.0` in the Docker image. |
 | `FASTMCP_HTTP_ALLOWED_HOSTS` | Public hostnames allowed to reach the server, needed behind a tunnel or proxy |
-| `ALLOWED_REDIRECT_URIS` | Optional. Extra OAuth redirect URIs, separated by commas, for other MCP clients |
+| `ALLOWED_REDIRECT_URIS` | Optional. Extra OAuth redirect URIs, separated by commas, for other MCP clients. Claude and Mistral are always allowed. |
+| `FORWARDED_ALLOW_IPS` | Optional. Address of the proxy in front of the server, `127.0.0.1` and `::1` by default. See [Behind a proxy with Docker](#behind-a-proxy-with-docker). |
 
 The values above are for OVHcloud. For another provider, use the IMAP and SMTP settings from its documentation.
 
@@ -92,8 +93,27 @@ Or with Docker. The image contains neither your `.env` nor your database, so giv
 
 ```bash
 docker build -t mcp-zimbra .
-docker run -p 127.0.0.1:8000:8000 -v "$(pwd)/.env:/app/.env:ro" -v "$(pwd)/data:/app/data" mcp-zimbra
+mkdir -p data
+docker run --user "$(id -u):$(id -g)" -p 127.0.0.1:8000:8000 -v "$(pwd)/.env:/app/.env:ro" -v "$(pwd)/data:/app/data" mcp-zimbra
 ```
+
+The server does not run as root. `--user` makes it use your own account, so that it can read `.env` and write in `data`. If an older version of the image created `data/mcp.db` as root, take it back first: `sudo chown -R "$(id -u):$(id -g)" data`.
+
+#### Behind a proxy with Docker
+
+Failed logins are limited per IP address. In a container, a proxy or tunnel running on the host is seen with the address of the Docker gateway, so all visitors would share one limit: 20 failed logins by anyone would block everyone for 15 minutes. Find the gateway address:
+
+```bash
+docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
+```
+
+Then add it to `.env`:
+
+```dotenv
+FORWARDED_ALLOW_IPS=172.17.0.1
+```
+
+Only do this when the port is published on `127.0.0.1`, as above, and the proxy sets `X-Forwarded-For`. Never use `*`: visitors could then choose their own address and avoid the limit.
 
 ### 4. Make it reachable over HTTPS
 

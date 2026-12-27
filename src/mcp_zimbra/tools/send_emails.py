@@ -48,6 +48,26 @@ def _send(email_address: str, password: str, message: EmailMessage) -> None:
         logger.exception("Email sent, but not saved in the Sent folder")
 
 
+def _check_limit(email_address: str) -> None:
+    # Mail servers ignore the case, so another case is the same mailbox
+    if send_limiter.is_blocked(email_address.lower()):
+        raise RuntimeError("Hourly sending limit reached; try again later")
+
+
+async def _send_within_limit(
+    email_address: str, password: str, message: EmailMessage
+) -> None:
+    """Send, and count the email before: otherwise, emails confirmed at the same
+    time would all pass before the first one is counted."""
+    _check_limit(email_address)
+    send_limiter.record_send(email_address.lower())
+    try:
+        await asyncio.to_thread(_send, email_address, password, message)
+    except Exception:
+        send_limiter.cancel_send(email_address.lower())
+        raise
+
+
 def _fingerprint(to, subject, body) -> str:
     """Identify exactly what the user is asked to confirm."""
     payload = json.dumps([to, subject, body])
@@ -126,8 +146,7 @@ async def send_email(
         raise ValueError("The subject must be on a single line")
 
     email_address, password = _get_credentials()
-    if send_limiter.is_blocked(email_address):
-        raise RuntimeError("Hourly sending limit reached; try again later")
+    _check_limit(email_address)
 
     question = f"Send this email?\nTo: {to}\nSubject: {subject}\n\n{_preview(body)}"
     confirmed = await _confirm_sending(
@@ -145,6 +164,5 @@ async def send_email(
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = make_msgid(domain=email_address.split("@")[1])
     message.set_content(body)  # the body stays plain text
-    await asyncio.to_thread(_send, email_address, password, message)
-    send_limiter.record_send(email_address)
+    await _send_within_limit(email_address, password, message)
     return {"status": "sent", "to": to, "subject": subject}

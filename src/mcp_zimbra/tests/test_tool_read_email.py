@@ -6,9 +6,9 @@ from unittest.mock import patch
 import pytest
 
 from mcp_zimbra import common
-from mcp_zimbra.config import ACCOUNT
 from mcp_zimbra.crypto import encrypt
 from mcp_zimbra.login import auth
+from mcp_zimbra.tests.account import ACCOUNT
 from mcp_zimbra.tools import read_emails
 
 

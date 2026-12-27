@@ -125,8 +125,7 @@ async def send_draft(
     _filters(draft_id=draft_id, to=to, subject=subject)  # refuses unsafe values
 
     email_address, password = _get_credentials()
-    if send_emails.send_limiter.is_blocked(email_address):
-        raise RuntimeError("Hourly sending limit reached; try again later")
+    send_emails._check_limit(email_address)
 
     folder, draft = await asyncio.to_thread(
         _find_draft, email_address, password, draft_id, to, subject
@@ -143,8 +142,7 @@ async def send_draft(
         return {"status": "cancelled"}
 
     message = _prepare(raw, email_address)
-    await asyncio.to_thread(send_emails._send, email_address, password, message)
-    send_emails.send_limiter.record_send(email_address)
+    await send_emails._send_within_limit(email_address, password, message)
 
     # The email is gone: an error here must not look like a failed sending
     draft_removed = True

@@ -2,7 +2,7 @@ import logging
 
 from fastmcp import FastMCP
 
-from mcp_zimbra.config import LOOPBACK_HOSTS, SERVER_HOST
+from mcp_zimbra.config import LOOPBACK_HOSTS, SERVER_HOST, check_required
 from mcp_zimbra.login import auth, login_page
 from mcp_zimbra.tools import (
     create_drafts,
@@ -47,6 +47,7 @@ def main():
     from mcp_zimbra.login import auth
     from mcp_zimbra.storage import persist_from_env
 
+    check_required()
     persist_from_env(auth)
     
     mcp.run(

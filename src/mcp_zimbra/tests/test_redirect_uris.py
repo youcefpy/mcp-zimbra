@@ -23,9 +23,9 @@ def register(provider, *uris):
     "http://localhost:6274/oauth/callback",
     "http://127.0.0.1:5555/callback",
     "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback",
-    "https://chatgpt.com/connector/oauth/hi9dTw_WXqmL",
 ])
-def test_allowed_redirect_uris(provider, uri):
+def test_allowed_redirect_uris(provider, uri, monkeypatch):
+    monkeypatch.delenv("ALLOWED_REDIRECT_URIS", raising=False)  # it is optional
     register(provider, uri)
     assert "c1" in provider.clients
 

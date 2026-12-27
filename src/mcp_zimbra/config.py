@@ -5,53 +5,62 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def _env_int(name: str) -> int:
-    return int(os.environ[name])
+def _env(name: str, default: str) -> str:
+    """An empty value counts as missing."""
+    return os.getenv(name) or default
 
 
-IMAP_HOST = os.getenv("IMAP_HOST")
-IMAP_USER = os.getenv("IMAP_USER")
-IMAP_PASSWORD = os.getenv("IMAP_PASSWORD")
-SMTP_HOST = os.getenv("SMTP_HOST", "smtp.mail.ovh.net")
-SMTP_PORT = _env_int("SMTP_PORT")
+def _env_int(name: str, default: int) -> int:
+    return int(_env(name, str(default)))
+
+
+def _env_list(name: str, default: str) -> tuple[str, ...]:
+    return tuple(item.strip() for item in _env(name, default).split(",") if item.strip())
+
+
+# No default: passwords must never go to a server that was not chosen
+IMAP_HOST = os.getenv("IMAP_HOST", "")
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PORT = _env_int("SMTP_PORT", 465)
 
 # Only this computer can connect by default. The Docker image uses 0.0.0.0.
-SERVER_HOST = os.getenv("SERVER_HOST", "127.0.0.1")
+SERVER_HOST = _env("SERVER_HOST", "127.0.0.1")
+BASE_URL = _env("BASE_URL", "http://localhost:8000")
 
-REQUEST_TTL_SECONDS = _env_int("REQUEST_TTL_SECONDS")
-MAX_BODY_CHARS = _env_int("MAX_BODY_CHARS")
-MAX_LIMIT = _env_int("MAX_LIMIT")
-PREVIEW_CHARS = _env_int("PREVIEW_CHARS")
-MAX_BATCH = _env_int("MAX_BATCH")
-MAX_SHOWN = _env_int("MAX_SHOWN")
-CHUNK = _env_int("CHUNK")
+REQUEST_TTL_SECONDS = _env_int("REQUEST_TTL_SECONDS", 300)
+MAX_BODY_CHARS = _env_int("MAX_BODY_CHARS", 10_000)
+MAX_LIMIT = _env_int("MAX_LIMIT", 50)
+PREVIEW_CHARS = _env_int("PREVIEW_CHARS", 500)
+MAX_BATCH = _env_int("MAX_BATCH", 50)
+MAX_SHOWN = _env_int("MAX_SHOWN", 10)
+CHUNK = _env_int("CHUNK", 200)
 
-SEND = os.environ["SEND_LABEL"]
-CANCEL = os.environ["CANCEL_LABEL"]
-DELETE = os.environ["DELETE_LABEL"]
-CONFIRM_KEY = os.environ["CONFIRM_KEY"]
-MPMCP = os.environ["MCP_PROTOCOL_VERSION"]
+SEND = _env("SEND_LABEL", "Send")
+CANCEL = _env("CANCEL_LABEL", "Cancel")
+DELETE = _env("DELETE_LABEL", "Delete")
+CONFIRM_KEY = _env("CONFIRM_KEY", "confirm")
+MPMCP = _env("MCP_PROTOCOL_VERSION", "2026-07-28")
 
-ACCOUNT = (
-    os.environ["TEST_ACCOUNT_EMAIL"],
-    os.environ["TEST_ACCOUNT_PASSWORD"],
-)
-
+# Always allowed. The ALLOWED_REDIRECT_URIS variable adds others.
 ALLOWED_REDIRECT_URIS = {
-    uri.strip()
-    for uri in os.environ["ALLOWED_REDIRECT_URIS"].split(",")
-    if uri.strip()
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://claude.com/api/mcp/auth_callback",
+    "https://callback.mistral.ai/v1/integrations_auth/oauth2_callback",
 }
-LOOPBACK_HOSTS = {
-    host.strip()
-    for host in os.environ["LOOPBACK_HOSTS"].split(",")
-    if host.strip()
-}
+LOOPBACK_HOSTS = set(_env_list("LOOPBACK_HOSTS", "localhost,127.0.0.1,::1"))
 
 # Values are searched by folder special-use flag, with names as a fallback.
 FOLDER_NAMES = {
-    "\\Trash": tuple(os.environ["TRASH_FOLDER_NAMES"].split(",")),
-    "\\Junk": tuple(os.environ["JUNK_FOLDER_NAMES"].split(",")),
-    "\\Drafts": tuple(os.environ["DRAFTS_FOLDER_NAMES"].split(",")),
-    "\\Sent": tuple(os.environ["SENT_FOLDER_NAMES"].split(",")),
+    "\\Trash": _env_list("TRASH_FOLDER_NAMES", "trash,corbeille"),
+    "\\Junk": _env_list("JUNK_FOLDER_NAMES", "junk,spam,indésirables"),
+    "\\Drafts": _env_list("DRAFTS_FOLDER_NAMES", "drafts,brouillons"),
+    "\\Sent": _env_list("SENT_FOLDER_NAMES", "sent,envoyés"),
 }
+
+
+def check_required() -> None:
+    """Stop at startup, not at the first login, when a mail server is missing."""
+    servers = {"IMAP_HOST": IMAP_HOST, "SMTP_HOST": SMTP_HOST}
+    missing = [name for name, value in servers.items() if not value]
+    if missing:
+        raise SystemExit(f"Missing configuration: set {' and '.join(missing)}")

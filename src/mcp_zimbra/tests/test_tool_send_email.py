@@ -1,4 +1,5 @@
 import asyncio
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -11,10 +12,11 @@ from fastmcp.server.elicitation import (
 from mcp.types import ElicitResult, InputRequiredResult
 
 from mcp_zimbra import common
-from mcp_zimbra.config import ACCOUNT, MPMCP
+from mcp_zimbra.config import MPMCP
 from mcp_zimbra.crypto import encrypt
 from mcp_zimbra.login import auth
 from mcp_zimbra.ratelimit import SendLimiter
+from mcp_zimbra.tests.account import ACCOUNT
 from mcp_zimbra.tools import send_emails
 
 
@@ -254,3 +256,28 @@ def test_short_body_has_no_warning(smtp):
     ctx = make_ctx("accept")
     run(ctx, body="a" * common.PREVIEW_CHARS)
     assert "WARNING" not in ctx.elicit.call_args.args[0]
+
+
+def test_emails_confirmed_at_the_same_time_are_limited(smtp):
+    async def send_all():
+        calls = [
+            send_emails.send_email("bob@example.com", "Hello", "Hi", make_ctx())
+            for _ in range(8)
+        ]
+        return await asyncio.gather(*calls, return_exceptions=True)
+
+    # A slow server: every email is confirmed before the first one is sent
+    smtp.server.send_message.side_effect = lambda message: time.sleep(0.05)
+    results = asyncio.run(send_all())
+    assert smtp.server.send_message.call_count == 3
+    assert sum(isinstance(r, RuntimeError) for r in results) == 5
+
+
+def test_another_case_is_the_same_mailbox(smtp, monkeypatch):
+    upper = (ACCOUNT[0].upper(), encrypt(ACCOUNT[1]))
+    monkeypatch.setitem(auth.accounts, "upper-token", upper)
+    for _ in range(3):
+        run(make_ctx())
+    smtp.get_token.return_value = SimpleNamespace(token="upper-token")
+    with pytest.raises(RuntimeError, match="limit"):
+        run(make_ctx())

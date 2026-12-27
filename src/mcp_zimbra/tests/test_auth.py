@@ -2,7 +2,7 @@ import asyncio
 
 from mcp.server.auth.provider import AuthorizationParams
 
-from mcp_zimbra.config import ACCOUNT
+from mcp_zimbra.tests.account import ACCOUNT
 from mcp_zimbra.tests.test_login import exchange, get_code
 
 

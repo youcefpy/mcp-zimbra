@@ -48,3 +48,4 @@ class SendLimiter(FailureLimiter):
     """Same sliding window as FailureLimiter, but it counts sent emails."""
 
     record_send = FailureLimiter.record_failure
+    cancel_send = FailureLimiter.cancel_failure
