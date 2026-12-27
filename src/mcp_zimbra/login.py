@@ -121,6 +121,11 @@ async def login_page(request):
     if _has_control_characters(email) or _has_control_characters(password):
         return HTMLResponse(_render_form(rid, redirect_uri, "Invalid email or password."))
 
+    # The IMAP and SMTP libraries can only send ASCII credentials
+    if not (email.isascii() and password.isascii()):
+        error = "Accents and other non-ASCII characters are not supported in the email or password."
+        return HTMLResponse(_render_form(rid, redirect_uri, error))
+
     # Counted before the check: otherwise, attempts sent at the same time would
     # all pass before the first failure is known
     email_limiter.record_failure(email_key)

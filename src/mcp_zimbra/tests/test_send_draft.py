@@ -219,3 +219,17 @@ def test_modern_flow_sends_only_what_was_confirmed(box, edited):
         box.smtp.send_message.assert_not_called()
     else:
         assert run(ctx, draft_id="<1@example.com>")["status"] == "sent"
+
+
+@pytest.mark.parametrize(
+    "html, warned",
+    [("<p>Hi <b>Bob</b></p>", False), ("<p>Other text</p>", True), ("<img src=x>", True)],
+)
+def test_different_html_version_is_shown(html, warned):
+    draft = SimpleNamespace(
+        text="Hi Bob\n", html=html, subject="Hello", to=("bob@example.com",), attachments=[]
+    )
+    question = send_drafts._question(draft)
+    assert "Hi Bob" in question
+    assert ("WARNING" in question) is warned
+    assert ("Other text" in question) is ("Other" in html)

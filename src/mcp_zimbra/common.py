@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import re
+from itertools import islice
 from typing import Any
 
 from fastmcp import Context
@@ -20,6 +21,7 @@ from mcp_zimbra.config import (
     IMAP_HOST,
     MAX_BATCH,
     MAX_SHOWN,
+    PREVIEW_CHARS,
 )
 
 auth = ZimbraAuth()
@@ -31,6 +33,18 @@ CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 def _has_control_characters(value: str) -> bool:
     """A line break would let a value add its own commands to an IMAP request."""
     return CONTROL_CHARACTERS.search(value) is not None
+
+
+def _preview(body: str) -> str:
+    """Text shown in a confirmation: never hide the end without saying so."""
+    hidden = len(body) - PREVIEW_CHARS
+    if hidden <= 0:
+        return body
+    # Before the text, so that the text cannot push it out of sight or fake it
+    return (
+        f"WARNING: the last {hidden} of {len(body)} characters are NOT shown here.\n\n"
+        f"{body[:PREVIEW_CHARS]}..."
+    )
 
 
 def _get_credentials() -> tuple[str, str]:
@@ -52,6 +66,14 @@ def _find_folder(mailbox: Any, flag: str) -> str:
     raise RuntimeError(f"Folder not found: {flag}")
  
  
+def _has_exact_addresses(message: Any, filters: dict[str, Any]) -> bool:
+    """IMAP matches parts of addresses: keep exact addresses only."""
+    sender, recipient = filters.get("from_"), filters.get("to")
+    if sender and message.from_.lower() != sender.lower():
+        return False
+    return not recipient or recipient.lower() in (a.lower() for a in message.to)
+
+
 def _search(
     email_address: str,
     password: str,
@@ -61,24 +83,17 @@ def _search(
     with MailBox(IMAP_HOST, timeout=10).login(email_address, password) as mailbox:
         folder = _find_folder(mailbox, folder_flag) if folder_flag else "INBOX"
         mailbox.folder.set(folder)
-        messages = list(
-            mailbox.fetch(
-                AND(**filters) if filters else "ALL",
-                charset="UTF-8",
-                reverse=True,
-                mark_seen=False,
-                headers_only=True,
-                limit=MAX_BATCH + 1,
-            )
+        found = mailbox.fetch(
+            AND(**filters) if filters else "ALL",
+            charset="UTF-8",
+            reverse=True,
+            mark_seen=False,
+            headers_only=True,
         )
-    # IMAP matches parts of addresses: keep exact addresses only
-    sender, recipient = filters.get("from_"), filters.get("to")
-    if sender:
-        messages = [m for m in messages if m.from_.lower() == sender.lower()]
-    if recipient:
-        messages = [
-            m for m in messages if recipient.lower() in (a.lower() for a in m.to)
-        ]
+        # fetch() downloads one message at a time, so the limit comes after the
+        # exact match: otherwise, similar addresses could use it all
+        exact = (m for m in found if _has_exact_addresses(m, filters))
+        messages = list(islice(exact, MAX_BATCH + 1))
     return folder, messages
  
  

@@ -34,3 +34,22 @@ def test_revoking_one_session_keeps_the_other(provider, flow):
     asyncio.run(provider.revoke_token(access))
     assert first.access_token not in provider.accounts
     assert provider.get_credentials(second.access_token) == ACCOUNT
+
+
+def test_refreshing_leaves_no_old_credentials(provider, flow):
+    client, rid = flow
+    token = exchange(provider, client, get_code(provider, rid))
+    for _ in range(3):
+        old = provider.refresh_tokens[token.refresh_token]
+        token = asyncio.run(provider.exchange_refresh_token(client, old, []))
+    assert set(provider.accounts) == {token.access_token, token.refresh_token}
+    assert provider.get_credentials(token.access_token) == ACCOUNT
+
+
+def test_unused_code_is_forgotten_once_expired(provider, flow):
+    client, rid = flow
+    code = get_code(provider, rid)
+    provider.auth_codes[code].expires_at = 0
+    new_login(provider, client, ACCOUNT)
+    assert code not in provider.auth_codes
+    assert provider.code_accounts == {}

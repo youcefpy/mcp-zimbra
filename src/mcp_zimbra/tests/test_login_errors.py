@@ -106,3 +106,15 @@ def test_control_characters_never_reach_the_mail_server(provider, flow, web, fie
         response = web.post("/login", data=data)
     assert "Invalid email or password" in response.text
     check.assert_not_called()
+
+
+@pytest.mark.parametrize("field", ["email", "password"])
+def test_accents_are_refused_with_a_clear_error(provider, flow, web, field):
+    _, rid = flow
+    data = {"rid": rid, "email": EMAIL, "password": PASSWORD}
+    data[field] = "\u00e9" + data[field]
+    with patch.object(login_module, "verify_credentials") as check:
+        response = web.post("/login", data=data)
+    assert "not supported" in response.text
+    check.assert_not_called()
+    assert login_module.email_limiter.failures == {}  # not a wrong password

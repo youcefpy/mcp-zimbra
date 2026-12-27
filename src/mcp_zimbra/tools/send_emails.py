@@ -16,13 +16,12 @@ from mcp.types import (
     InputRequiredResult,
 )
 
-from mcp_zimbra.common import EMAIL_PATTERN, _find_folder, _get_credentials
+from mcp_zimbra.common import EMAIL_PATTERN, _find_folder, _get_credentials, _preview
 from mcp_zimbra.config import (
     CANCEL,
     CONFIRM_KEY,
     IMAP_HOST,
     MPMCP,
-    PREVIEW_CHARS,
     SEND,
     SMTP_HOST,
     SMTP_PORT,
@@ -130,8 +129,7 @@ async def send_email(
     if send_limiter.is_blocked(email_address):
         raise RuntimeError("Hourly sending limit reached; try again later")
 
-    preview = body if len(body) <= PREVIEW_CHARS else body[:PREVIEW_CHARS] + "..."
-    question = f"Send this email?\nTo: {to}\nSubject: {subject}\n\n{preview}"
+    question = f"Send this email?\nTo: {to}\nSubject: {subject}\n\n{_preview(body)}"
     confirmed = await _confirm_sending(
         ctx, question, _fingerprint(to, subject, body)
     )

@@ -240,3 +240,17 @@ def test_limit_is_per_mailbox(smtp, monkeypatch):
 
     smtp.get_token.return_value = SimpleNamespace(token="other-token")
     assert run(make_ctx())["status"] == "sent"
+
+
+def test_confirmation_says_when_the_end_is_hidden(smtp):
+    ctx = make_ctx("accept")
+    run(ctx, body="a" * common.PREVIEW_CHARS + "secret")
+    question = ctx.elicit.call_args.args[0]
+    assert "secret" not in question
+    assert "WARNING: the last 6 of" in question
+
+
+def test_short_body_has_no_warning(smtp):
+    ctx = make_ctx("accept")
+    run(ctx, body="a" * common.PREVIEW_CHARS)
+    assert "WARNING" not in ctx.elicit.call_args.args[0]

@@ -14,6 +14,7 @@ from mcp_zimbra import auth as auth_module
 from mcp_zimbra import login as login_module
 from mcp_zimbra.auth import ZimbraAuth
 from mcp_zimbra.config import ACCOUNT, IMAP_HOST, IMAP_PASSWORD, IMAP_USER
+from mcp_zimbra.crypto import decrypt
 from mcp_zimbra.ratelimit import FailureLimiter
 
 
@@ -62,8 +63,10 @@ def test_authorize(provider, flow):
 def test_complete_authorization(provider, flow):
     _, rid = flow
     value = get_code(provider, rid)
-    assert provider.get_credentials(value) == ACCOUNT
-    assert "secret" not in str(provider.accounts)
+    email, encrypted = provider.code_accounts[value]
+    assert (email, decrypt(encrypted)) == ACCOUNT
+    assert "secret" not in str(provider.code_accounts)
+    assert provider.accounts == {}  # a code is not a token, and is never saved
     assert rid not in provider.pending
 
 
@@ -72,7 +75,7 @@ def test_exchange_authorization_code(provider, flow):
     value = get_code(provider, rid)
     token = exchange(provider, client, value)
     assert provider.get_credentials(token.access_token) == ACCOUNT
-    assert value not in provider.accounts
+    assert value not in provider.code_accounts
     assert provider.get_credentials(token.refresh_token) == ACCOUNT
 
 

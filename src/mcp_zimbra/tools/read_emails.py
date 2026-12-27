@@ -10,19 +10,34 @@ class _TextExtractor(HTMLParser):
     """Collect the text of a page, without its scripts and styles."""
 
     HIDDEN = ("script", "style")
+    CELLS = ("td", "th")
+    BLOCKS = (
+        "address", "article", "blockquote", "br", "div", "footer", "h1", "h2", "h3",
+        "h4", "h5", "h6", "header", "hr", "li", "ol", "p", "pre", "section", "table",
+        "title", "tr", "ul",
+    )
 
     def __init__(self) -> None:
         super().__init__()
         self.parts: list[str] = []
         self._hidden = False
 
+    def _separate(self, tag: str) -> None:
+        """Keep blocks apart, but not inline tags: they can be inside a word."""
+        if tag in self.BLOCKS:
+            self.parts.append("\n")
+        elif tag in self.CELLS:
+            self.parts.append(" ")
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in self.HIDDEN:
             self._hidden = True
+        self._separate(tag)
 
     def handle_endtag(self, tag: str) -> None:
         if tag in self.HIDDEN:
             self._hidden = False
+        self._separate(tag)
 
     def handle_data(self, data: str) -> None:
         if not self._hidden:
@@ -38,7 +53,8 @@ def _html_to_text(value: str) -> str:
     parser = _TextExtractor()
     parser.feed(value)
     parser.close()
-    return " ".join(parser.parts).strip()
+    lines = (line.strip() for line in "".join(parser.parts).splitlines())
+    return "\n".join(line for line in lines if line)
 
 
 def read_email(uid: str) -> dict:

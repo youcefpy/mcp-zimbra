@@ -16,9 +16,10 @@ from mcp_zimbra.common import (
     _filters,
     _get_credentials,
     _move_to_trash,
+    _preview,
     _search,
 )
-from mcp_zimbra.config import IMAP_HOST, MAX_SHOWN, PREVIEW_CHARS
+from mcp_zimbra.config import IMAP_HOST, MAX_SHOWN
 from mcp_zimbra.tools import send_emails
 from mcp_zimbra.tools.read_emails import _html_to_text
 
@@ -71,11 +72,19 @@ def _find_draft(
 
 
 def _question(draft: Any) -> str:
-    body = draft.text or _html_to_text(draft.html or "")
-    preview = body if len(body) <= PREVIEW_CHARS else body[:PREVIEW_CHARS] + "..."
+    html_text = _html_to_text(draft.html or "")
+    body = draft.text or html_text
     # On one line, so that a subject cannot fake extra lines
     subject = " ".join(draft.subject.split())
-    question = f"Send this draft?\nTo: {draft.to[0]}\nSubject: {subject}\n\n{preview}"
+    question = f"Send this draft?\nTo: {draft.to[0]}\nSubject: {subject}\n\n"
+    # Most mail apps show the HTML version: the user must see it if it differs
+    if draft.text and draft.html and draft.text.split() != html_text.split():
+        question += (
+            "WARNING: this draft has an HTML version with a different text. "
+            "The recipient will probably see this one:\n\n"
+            f"{_preview(html_text) or '(no text)'}\n\nPlain text version:\n\n"
+        )
+    question += _preview(body)
     for file in draft.attachments:
         name = " ".join(file.filename.split()) or "unnamed"
         question += f"\n\nAttachment: {name} ({len(file.payload)} bytes)"

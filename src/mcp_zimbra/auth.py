@@ -42,7 +42,9 @@ class ZimbraAuth(InMemoryOAuthProvider):
             client_registration_options=ClientRegistrationOptions(enabled=True),
         )
         self.pending:dict[str,Any] = {}   # rid -> (client, params, expires_at)
-        self.accounts:dict[str,tuple[str,str]] = {} # code or token -> (email, password)
+        self.accounts:dict[str,tuple[str,str]] = {} # token -> (email, password)
+        # code -> (email, password): in memory only, codes last a few minutes
+        self.code_accounts:dict[str,tuple[str,str]] = {}
 
     def get_credentials(self, token: str) -> tuple[str, str]:
         """Return (email, plain password) for a token, or raise PermissionError."""
@@ -99,17 +101,29 @@ class ZimbraAuth(InMemoryOAuthProvider):
         
         email, password = account
 
-        self.accounts[code] = (email,encrypt(password))  # (email, password)
+        self._drop_expired_codes()
+        self.code_accounts[code] = (email,encrypt(password))  # (email, password)
 
         return redirect_url
         
+    def _drop_expired_codes(self) -> None:
+        """Forget the passwords of the logins that were never finished."""
+        now = time.time()
+        for code in [c for c, v in self.auth_codes.items() if v.expires_at < now]:
+            del self.auth_codes[code]
+        self.code_accounts = {
+            code: account
+            for code, account in self.code_accounts.items()
+            if code in self.auth_codes
+        }
+
     async def exchange_authorization_code(self, client:OAuthClientInformationFull, authorization_code:AuthorizationCode):
         """Exchange the authorization code for access and refresh tokens."""
         # The parent validates the code (client, expiry) and creates the tokens
         token = await super().exchange_authorization_code(client, authorization_code)
 
         # The code is single use: remove it from our registry as well
-        account = self.accounts.pop(authorization_code.code, None)
+        account = self.code_accounts.pop(authorization_code.code, None)
         if account is None:
             raise ValueError("No account is linked to this authorization code")
 
@@ -129,9 +143,14 @@ class ZimbraAuth(InMemoryOAuthProvider):
         scopes: list[str],
     ):
         """Issue new tokens and link them to the same mailbox."""
+        # The parent forgets this link, so read it first
+        old_access_token = self._refresh_to_access_map.get(refresh_token.token)
+
         # The parent validates the refresh token and creates the new tokens
         token = await super().exchange_refresh_token(client, refresh_token, scopes)
 
+        if old_access_token is not None:
+            self.accounts.pop(old_access_token, None)
         account = self.accounts.pop(refresh_token.token, None)
         if account is None:
             raise ValueError("No account is linked to this refresh token")

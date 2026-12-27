@@ -131,3 +131,20 @@ def test_a_filter_cannot_add_imap_commands(box, tool, name):
     with pytest.raises(ToolError, match="single line"):
         run(tool, {name: "x\r\nA1 DELETE Archive"})
     common.MailBox.assert_not_called()
+
+
+def test_similar_addresses_do_not_use_up_the_limit(box):
+    similar = [message(str(n), to="not-bob@example.com") for n in range(60)]
+    messages = [*similar, message("99", to="bob@example.com")]
+    # Like the real fetch(), apply the limit if there is one
+    box.fetch.side_effect = lambda *a, **k: iter(messages[: k.get("limit")])
+    result, _ = run(delete_drafts, {"recipient": "bob@example.com"})
+    assert result["deleted"] == 1
+    box.move.assert_called_once_with(["99"], "Trash")
+
+
+def test_more_than_a_batch_is_reported(box):
+    box.fetch.return_value = [message(str(n)) for n in range(common.MAX_BATCH + 5)]
+    result, _ = run(delete_drafts, {})
+    assert result["deleted"] == common.MAX_BATCH
+    assert result["more_remaining"] is True

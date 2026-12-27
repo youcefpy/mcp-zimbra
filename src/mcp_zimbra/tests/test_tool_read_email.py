@@ -113,6 +113,9 @@ def test_missing_token_is_rejected(mailbox):
         ("Hi <!-- hidden --> Bob", "Hi  Bob"),
         ("2 < 3 & 4", "2 < 3 & 4"),
         ("Hi<script>never closed", "Hi"),
+        ("<p>One</p><p>Two<br>Three</p>", "One\nTwo\nThree"),
+        ("<table><tr><td>A</td><td>B</td></tr></table>", "A  B"),
+        ("un<b>believ</b>able", "unbelievable"),
     ],
 )
 def test_html_to_text(html, text):
