@@ -11,12 +11,11 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "cryptography>=51.0.1",
-    "dotenv>=0.9.9",
     "fastmcp[cli]>=4.2.10",
     "httpx[http2]>=0.29.0",
     "imap-tools>=1.17.2",
-    "pkce>=1.0.3",
     "pydantic>=2.14.4",
+    "python-dotenv[cli]>=1.2.4",
 ]
 
 [project.scripts]
