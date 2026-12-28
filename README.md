@@ -117,15 +117,17 @@ Then start the server with your own values:
 docker run -p 127.0.0.1:8000:8000 -e IMAP_HOST=imap.mail.ovh.net -e SMTP_HOST=smtp.mail.ovh.net -e ENCRYPTION_KEY=your-generated-key -e DATABASE_PATH=data/mcp.db -v mcp-zimbra-data:/app/data mcp-zimbra
 ```
 
-Each variable needs its own `-e`, before the name of the image. The `mcp-zimbra-data` volume keeps the sessions when you replace the container, as long as you use the same key. To [make the server reachable over HTTPS](#4-make-it-reachable-over-https), also add `BASE_URL` and `FASTMCP_HTTP_ALLOWED_HOSTS`:
+Each variable needs its own `-e`, before the name of the image. The `mcp-zimbra-data` volume keeps the sessions when you replace the container, as long as you use the same key. To [make the server reachable over HTTPS](#4-make-it-reachable-over-https), also add these settings:
 
 ```bash
--e BASE_URL=https://your-tunnel.trycloudflare.com -e 'FASTMCP_HTTP_ALLOWED_HOSTS=["your-tunnel.trycloudflare.com"]'
+-e BASE_URL=https://your-tunnel.trycloudflare.com -e FORWARDED_ALLOW_IPS=172.17.0.1 -e 'FASTMCP_HTTP_ALLOWED_HOSTS=["your-tunnel.trycloudflare.com"]'
 ```
+
+`FORWARDED_ALLOW_IPS` is the address of the Docker gateway, see [Behind a proxy with Docker](#behind-a-proxy-with-docker). Without it, the login page answers `403 Forbidden`. In Windows PowerShell 5.1, write `\"` instead of `"` inside the brackets.
 
 #### Behind a proxy with Docker
 
-Failed logins and registrations of assistants are limited per IP address. In a container, a proxy or tunnel running on the host is seen with the address of the Docker gateway, so all visitors would share one limit: 20 failed logins by anyone would block everyone for 15 minutes. Find the gateway address:
+Failed logins and registrations of assistants are limited per IP address. In a container, a proxy or tunnel running on the host is seen with the address of the Docker gateway, so all visitors would share one limit: 20 failed logins by anyone would block everyone for 15 minutes. The server also ignores that the visitor uses HTTPS, so it refuses the login form with `403 Forbidden`. Find the gateway address:
 
 ```bash
 docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
@@ -193,6 +195,7 @@ You can now ask: "Show me my last 5 emails."
 | Problem | What to check |
 |---|---|
 | The container stops with `Missing configuration` or `Invalid ENCRYPTION_KEY` | Give the three required settings, see [Docker without a `.env` file](#docker-without-a-env-file) |
+| `403 Forbidden` when you send the login form | With Docker behind a tunnel or proxy, set `FORWARDED_ALLOW_IPS`, see [Behind a proxy with Docker](#behind-a-proxy-with-docker) |
 | `421 Misdirected Request` | `FASTMCP_HTTP_ALLOWED_HOSTS` must contain the hostname only, without `https://` |
 | The connector cannot connect | The server and the tunnel are running, `BASE_URL` matches the current tunnel address, and the connector URL ends with `/mcp` |
 | You have to sign in again after a restart | Set `DATABASE_PATH`, and keep the same `ENCRYPTION_KEY` |
