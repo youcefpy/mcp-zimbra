@@ -1,4 +1,5 @@
 """The password must never reach a mail server whose certificate is not valid."""
+import asyncio
 import datetime
 import logging
 import re
@@ -6,7 +7,9 @@ import socket
 import ssl
 import threading
 from email.message import EmailMessage
+from imaplib import IMAP4
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -21,7 +24,7 @@ from starlette.testclient import TestClient
 import mcp_zimbra
 from mcp_zimbra import login as login_module
 from mcp_zimbra.connection import MailBox
-from mcp_zimbra.tools import send_emails
+from mcp_zimbra.tools import create_drafts, send_emails
 
 EMAIL, PASSWORD = "user@example.com", "my-mailbox-password"
 
@@ -148,6 +151,41 @@ def test_refused_certificate_is_logged(provider, flow, monkeypatch, caplog):
     assert response.status_code == 503
     assert "Certificate of the mail server refused" in caplog.text
     assert PASSWORD not in caplog.text
+
+
+@pytest.fixture(params=[
+    {"side_effect": IMAP4.abort("socket error: EOF")},
+    {"side_effect": TimeoutError("slow")},
+    {"return_value": ("NO", [b"Internal error"])},  # MailboxLogoutError
+])
+def broken_logout(request):
+    """An IMAP client that works, until the connection is closed."""
+    with patch.object(MailBox, "_get_mailbox_client") as get_client:
+        client = get_client.return_value
+        client._simple_command.return_value = ("OK", [b"done"])
+        client.select.return_value = ("OK", [b"0"])
+        client.append.return_value = ("OK", [b"done"])
+        client.logout.configure_mock(**request.param)
+        yield client
+
+
+def test_a_saved_draft_is_not_reported_as_a_failure(broken_logout, monkeypatch):
+    """Otherwise, the assistant tries again and saves the draft twice."""
+    monkeypatch.setattr(create_drafts, "_get_credentials", lambda: (EMAIL, PASSWORD))
+    folder = SimpleNamespace(name="Drafts", delim="/", flags=("\\Drafts",))
+    with patch("imap_tools.folder.MailBoxFolderManager.list", return_value=[folder]):
+        result = asyncio.run(create_drafts.create_draft("bob@example.com", "Hi", "Hello"))
+    assert result["status"] == "draft_saved"
+    broken_logout.append.assert_called_once()
+    broken_logout.shutdown.assert_called_once()
+
+
+def test_the_first_error_is_not_hidden_by_the_closing(broken_logout):
+    with (
+        pytest.raises(ValueError, match="real problem"),
+        MailBox("imap.example.com").login(EMAIL, PASSWORD),
+    ):
+        raise ValueError("the real problem")
 
 
 def test_every_connection_verifies_the_certificate():
