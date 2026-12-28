@@ -118,3 +118,22 @@ def test_accents_are_refused_with_a_clear_error(provider, flow, web, field):
     assert "not supported" in response.text
     check.assert_not_called()
     assert login_module.email_limiter.failures == {}  # not a wrong password
+
+
+def test_pages_cannot_be_framed_or_cached(provider, flow, web):
+    _, rid = flow
+    with patch.object(login_module, "verify_credentials", return_value=False):
+        pages = [web.get("/login"), web.get(f"/login?rid={rid}"), sign_in(web, rid)]
+    for page in pages:
+        assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+        assert page.headers["cache-control"] == "no-store"
+    with patch.object(login_module, "verify_credentials", return_value=True):
+        assert sign_in(web, rid).headers["cache-control"] == "no-store"
+
+
+def test_a_short_name_is_not_an_email_address(provider, flow, web):
+    _, rid = flow
+    with patch.object(login_module, "verify_credentials") as check:
+        response = web.post("/login", data={"rid": rid, "email": "bob", "password": "x"})
+    assert "full email address" in response.text
+    check.assert_not_called()

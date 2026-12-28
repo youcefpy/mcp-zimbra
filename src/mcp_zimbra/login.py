@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse
 
 from mcp_zimbra.auth import verify_credentials
-from mcp_zimbra.common import _has_control_characters, auth
+from mcp_zimbra.common import EMAIL_PATTERN, _has_control_characters, auth
 from mcp_zimbra.ratelimit import FailureLimiter
 
 load_dotenv()
@@ -91,20 +91,36 @@ def _render_form(rid: str, redirect_uri: str, error: str = "") -> str:
 </main></body></html>"""
 
 
+# The page asks for a password: no other site may frame it, nothing may be kept
+# in a cache, and it can load nothing. No form-action: browsers would also apply it
+# to the redirect to the assistant.
+PAGE_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'none'; style-src 'unsafe-inline'; "
+        "base-uri 'none'; frame-ancestors 'none'"
+    ),
+    "Cache-Control": "no-store",
+}
+
+
+def _page(content: str, status_code: int = 200) -> HTMLResponse:
+    return HTMLResponse(content, status_code=status_code, headers=PAGE_HEADERS)
+
+
 async def login_page(request):
     form = await request.form() if request.method == "POST" else {}
     rid = str(form.get("rid") or request.query_params.get("rid", ""))
 
     pending = auth.pending.get(rid)
     if pending is None or pending[2] < time.time():
-        return HTMLResponse(
+        return _page(
             "This login request has expired. Please start again from your assistant.",
             status_code=400,
         )
     redirect_uri = str(pending[1].redirect_uri)
 
     if request.method != "POST":
-        return HTMLResponse(_render_form(rid, redirect_uri))
+        return _page(_render_form(rid, redirect_uri))
 
     email = str(form.get("email", ""))
     password = str(form.get("password", ""))
@@ -113,18 +129,23 @@ async def login_page(request):
     email_key = email.strip().lower()
 
     if email_limiter.is_blocked(email_key) or ip_limiter.is_blocked(ip):
-        return HTMLResponse(
+        return _page(
             _render_form(rid, redirect_uri, "Too many attempts. Try again later."),
             status_code=429,
         )
 
     if _has_control_characters(email) or _has_control_characters(password):
-        return HTMLResponse(_render_form(rid, redirect_uri, "Invalid email or password."))
+        return _page(_render_form(rid, redirect_uri, "Invalid email or password."))
 
     # The IMAP and SMTP libraries can only send ASCII credentials
     if not (email.isascii() and password.isascii()):
         error = "Accents and other non-ASCII characters are not supported in the email or password."
-        return HTMLResponse(_render_form(rid, redirect_uri, error))
+        return _page(_render_form(rid, redirect_uri, error))
+
+    # Some servers accept a short name, but it cannot be the sender of an email
+    if not EMAIL_PATTERN.fullmatch(email):
+        error = "Enter your full email address."
+        return _page(_render_form(rid, redirect_uri, error))
 
     # Counted before the check: otherwise, attempts sent at the same time would
     # all pass before the first failure is known
@@ -135,20 +156,23 @@ async def login_page(request):
     except (MailboxLoginError, IMAP4.error, OSError):
         email_limiter.cancel_failure(email_key)
         ip_limiter.cancel_failure(ip)
-        return HTMLResponse(
+        return _page(
             _render_form(rid, redirect_uri, "Mail server unreachable. Try again."),
             status_code=503,
         )
 
     if not valid:
-        return HTMLResponse(_render_form(rid, redirect_uri, "Invalid email or password."))
+        return _page(_render_form(rid, redirect_uri, "Invalid email or password."))
     
     email_limiter.reset(email_key)
     ip_limiter.cancel_failure(ip)
 
     redirect_url = await auth.complete_authorization(rid, (email, password))
 
-    return RedirectResponse(redirect_url, status_code=302)
+    # The address contains the authorization code
+    return RedirectResponse(
+        redirect_url, status_code=302, headers={"Cache-Control": "no-store"}
+    )
 
 
 
@@ -177,13 +201,13 @@ async def login_page(request):
 
 #         # result = await client.call_tool(
 #         #     "create_draft",
-#         #     {"to": "youcef.boutiche.dvp@gmail.com", "subject": "Draft test", "body": "Hello"},
+#         #     {"to": "example@email.com", "subject": "Draft test", "body": "Hello"},
 #         # )
 #         # print(result.data)
 #         result = await client.call_tool(
 #             "send_email",
 #             {
-#                 "to": "youcef.boutiche.dvp@gmail.com",
+#                 "to": "example@email.com",
 #                 "subject": "MCP send test",
 #                 "body": "Hello from my MCP server",
 #             },

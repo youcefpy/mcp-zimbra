@@ -12,7 +12,6 @@ requires-python = ">=3.13"
 dependencies = [
     "cryptography>=51.0.1",
     "fastmcp[cli]>=4.2.10",
-    "httpx[http2]>=0.29.0",
     "imap-tools>=1.17.2",
     "pydantic>=2.14.4",
     "python-dotenv[cli]>=1.2.4",
@@ -27,6 +26,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "mypy>=2.5.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",

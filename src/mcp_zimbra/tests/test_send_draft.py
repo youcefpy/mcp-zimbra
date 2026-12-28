@@ -1,5 +1,6 @@
 import asyncio
 import re
+from email.headerregistry import Address
 from email.message import EmailMessage
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -41,9 +42,9 @@ class Mailbox:
         return None
 
     def add(self, uid, to="bob@example.com", subject="Hello", body="Hi Bob",
-            draft_id="<1@example.com>", file=None, **headers):
+            draft_id="<1@example.com>", file=None, sender=ME, **headers):
         message = EmailMessage()
-        message["From"], message["To"], message["Subject"] = ME, to, subject
+        message["From"], message["To"], message["Subject"] = sender, to, subject
         if draft_id:
             message["Message-ID"] = draft_id
         for name, value in headers.items():
@@ -224,13 +225,34 @@ def test_modern_flow_sends_only_what_was_confirmed(box, edited):
 
 @pytest.mark.parametrize(
     "html, warned",
-    [("<p>Hi <b>Bob</b></p>", False), ("<p>Other text</p>", True), ("<img src=x>", True)],
+    [("<p>Hi <b>Bob</b></p>", False),
+     ("<p>Hi Bob</p><p style='display:none'>Other text</p>", True), ("<p>Other text</p>", True), ("<img src=x>", True)],
 )
 def test_different_html_version_is_shown(html, warned):
     draft = SimpleNamespace(
         text="Hi Bob\n", html=html, subject="Hello", to=("bob@example.com",), attachments=[]
     )
-    question = send_drafts._question(draft)
+    question = send_drafts._question(draft, Address(addr_spec=ME))
     assert "Hi Bob" in question
     assert ("WARNING" in question) is warned
     assert ("Other text" in question) is ("Other" in html)
+
+
+@pytest.mark.parametrize("chosen, name, address", [
+    ("Zo\u00e9 Martin <alias@example.com>", "Zo\u00e9 Martin", "alias@example.com"),
+    ('"Martin, Bob" <me@example.com>', "Martin, Bob", ME),
+    ("undisclosed", "", ME),
+    ("", "", ME),
+])
+def test_the_sender_chosen_in_the_webmail_is_kept(box, chosen, name, address):
+    box.add("7", sender=chosen)
+    ctx = make_ctx()
+    run(ctx, draft_id="<1@example.com>")
+    call = box.smtp.send_message.call_args
+    (sender,) = call.args[0]["From"].addresses
+    assert (sender.display_name, sender.addr_spec) == (name, address)
+    assert call.kwargs["from_addr"] == ME  # the account that signed in
+    question = ctx.elicit.call_args.args[0]
+    assert f"From: {sender}\n" in question
+    # What is saved in the Sent folder can be read again
+    assert MailMessage.from_bytes(box.sent[0][1]).from_ == address

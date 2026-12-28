@@ -23,7 +23,7 @@ async def create_draft(to: str, subject: str, body: str) -> dict:
     Use it to prepare a message for the user to review and send themselves.
     To send the draft later, if the user asks for it, use send_draft with the returned draft_id.
     """
-    if not EMAIL_PATTERN.match(to):
+    if not EMAIL_PATTERN.fullmatch(to):
         raise ValueError("Invalid recipient: provide exactly one email address")
     if "\n" in subject or "\r" in subject:
         raise ValueError("The subject must be on a single line")
@@ -33,7 +33,7 @@ async def create_draft(to: str, subject: str, body: str) -> dict:
     message["From"] = email_address
     message["To"] = to
     message["Subject"] = subject
-    message["Message-ID"] = make_msgid(domain=email_address.split("@")[1])
+    message["Message-ID"] = make_msgid(domain=email_address.rpartition("@")[2])
     message.set_content(body)
     folder = await asyncio.to_thread(_save_draft, email_address, password, message)
 

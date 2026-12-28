@@ -1,5 +1,6 @@
 import time
 from datetime import datetime
+from email.message import EmailMessage
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -12,7 +13,7 @@ from mcp_zimbra.tests.account import ACCOUNT
 from mcp_zimbra.tools import read_emails
 
 
-def make_message(uid="42", text="Hello Bob", html="", attachments=()):
+def make_message(uid="42", text="Hello Bob", html="", attachments=(), size=1000):
     return SimpleNamespace(
         uid=uid,
         date=datetime(2026, 12, 19, 10, 0),
@@ -22,6 +23,7 @@ def make_message(uid="42", text="Hello Bob", html="", attachments=()):
         text=text,
         html=html,
         attachments=[SimpleNamespace(filename=name) for name in attachments],
+        size_rfc822=size,
     )
 
 
@@ -122,8 +124,78 @@ def test_html_to_text(html, text):
     assert read_emails._html_to_text(html) == text
 
 
+@pytest.mark.parametrize("style", ["/*" * 200_000, "opacity:" + "0" * 400_000 + "x"])
+def test_hostile_style_does_not_freeze_the_server(style):
+    start = time.perf_counter()
+    assert read_emails._html_to_text(f"<p style='{style}'>Hi</p>") == "Hi"
+    assert time.perf_counter() - start < 5
+
+
 @pytest.mark.parametrize("piece", ["<script>", "<style>x", "<", "<a b='", "<!--", "&#"])
 def test_hostile_html_does_not_freeze_the_server(piece):
     start = time.perf_counter()
     read_emails._html_to_text(piece * 5_000)  # took hours with regular expressions
     assert time.perf_counter() - start < 5
+
+
+HIDDEN = "<div style='display:none'>secret</div>"
+
+
+@pytest.mark.parametrize("html, text", [
+    (f"Hi {HIDDEN}Bob", "Hi\nBob"),
+    ("<div style='DISPLAY : None !important'>secret</div>Bob", "Bob"),
+    ("<div style='color:red;display:/*x*/none'>secret</div>Bob", "Bob"),
+    ("<span style='visibility:hidden'>secret</span>Bob", "Bob"),
+    ("<span style='opacity:0.0'>secret</span>Bob", "Bob"),
+    ("<div style='max-height:0px;overflow:hidden'>secret</div>Bob", "Bob"),
+    ("<div hidden>secret</div>Bob", "Bob"),
+    ("<div hidden><div>secret</div>secret</div>Bob", "Bob"),
+    ("<div hidden/>secret</div>Bob", "Bob"),  # browsers ignore this slash
+    ("<div hidden><style>x</style>secret</div>Bob", "Bob"),
+    # Visible text must never be lost
+    ("<img style='display:none'>Bob", "Bob"),
+    ("<p hidden>secret<p>Bob", "Bob"),
+    ("<div><p hidden>secret</div>Bob", "Bob"),
+    ("<td style='font-size:0'><div style='font-size:13px'>Bob</div></td>", "Bob"),
+    ("<div style='opacity:0.9;display:block;max-height:0'>Bob</div>", "Bob"),
+])
+def test_hidden_text_is_removed(html, text):
+    assert read_emails._html_to_text(html) == text
+
+
+def test_hidden_text_can_be_kept_to_show_it():
+    assert "secret" in read_emails._html_to_text(HIDDEN, keep_hidden=True)
+
+
+def test_large_email_is_not_downloaded_whole(mailbox, monkeypatch):
+    message = EmailMessage()
+    message["From"], message["Subject"] = "alice@example.com", "Photos"
+    message["Date"] = "Sat, 19 Dec 2026 10:00:00 +0000"
+    message.set_content("Hello Bob")
+    for name in ("first.jpg", "second.jpg"):
+        message.add_attachment(b"x" * 9000, "image", "jpeg", filename=name)
+    raw = message.as_bytes()
+    monkeypatch.setattr(read_emails, "MAX_DOWNLOAD_BYTES", 5000)
+    mailbox.box.fetch.return_value = [make_message(size=len(raw))]
+    mailbox.box.client.uid.return_value = ("OK", [(b"1 (UID 42", raw[:5000]), b")"])
+
+    result = read_emails.read_email("42")
+    assert mailbox.box.client.uid.call_args.args == (
+        "fetch", "42", "(BODY.PEEK[]<0.5000>)"
+    )
+    assert mailbox.box.fetch.call_count == 1  # only the headers
+    assert result["uid"] == "42"
+    assert result["body"].strip() == "Hello Bob"
+    assert result["attachments"] == ["first.jpg"]
+    assert result["all_attachments_listed"] is False
+
+
+def test_small_email_lists_all_attachments(mailbox):
+    assert read_emails.read_email("42")["all_attachments_listed"] is True
+
+
+def test_large_email_deleted_meanwhile(mailbox):
+    mailbox.box.fetch.return_value = [make_message(size=10**9)]
+    mailbox.box.client.uid.return_value = ("OK", [None])
+    with pytest.raises(ValueError, match="not found"):
+        read_emails.read_email("42")

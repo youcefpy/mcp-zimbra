@@ -1,8 +1,10 @@
 import asyncio
 import email
+import email.errors
 import email.policy
 import hashlib
 import logging
+from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from typing import Any
@@ -72,12 +74,27 @@ def _find_draft(
     return folder, drafts[0]
 
 
-def _question(draft: Any) -> str:
-    html_text = _html_to_text(draft.html or "")
+def _sender(draft: Any, email_address: str) -> Address:
+    """Keep the name and the alias chosen in the webmail, if they are usable."""
+    chosen = draft.from_values
+    if chosen and EMAIL_PATTERN.fullmatch(chosen.email):
+        try:
+            return Address(" ".join(chosen.name.split()), addr_spec=chosen.email)
+        except (ValueError, email.errors.MessageError):
+            logger.warning("Unusable sender in a draft: using the mailbox address")
+    return Address(addr_spec=email_address)
+
+
+def _question(draft: Any, sender: Address) -> str:
+    # The hidden text is sent too, so the user must see it here
+    html_text = _html_to_text(draft.html or "", keep_hidden=True)
     body = draft.text or html_text
     # On one line, so that a subject cannot fake extra lines
     subject = " ".join(draft.subject.split())
-    question = f"Send this draft?\nTo: {draft.to[0]}\nSubject: {subject}\n\n"
+    question = (
+        f"Send this draft?\nFrom: {sender}\nTo: {draft.to[0]}\n"
+        f"Subject: {subject}\n\n"
+    )
     # Most mail apps show the HTML version: the user must see it if it differs
     if draft.text and draft.html and draft.text.split() != html_text.split():
         question += (
@@ -92,18 +109,18 @@ def _question(draft: Any) -> str:
     return question
 
 
-def _prepare(raw: bytes, email_address: str) -> EmailMessage:
+def _prepare(raw: bytes, email_address: str, sender: Address) -> EmailMessage:
     """Keep the draft as it is, but give it the headers of a sent email."""
     message = email.message_from_bytes(s=raw, policy=email.policy.default)
     for name in set(message.keys()):
         if name.lower().startswith("resent-"):  # smtplib would send to these instead
             del message[name]
     del message["From"], message["Date"]
-    message["From"] = email_address
+    message["From"] = sender
     message["Date"] = formatdate(localtime=True)
     if not message["Message-ID"]:
         del message["Message-ID"]
-        message["Message-ID"] = make_msgid(domain=email_address.split("@")[1])
+        message["Message-ID"] = make_msgid(domain=email_address.rpartition("@")[2])
     return message
 
 
@@ -131,18 +148,20 @@ async def send_draft(
     folder, draft = await asyncio.to_thread(
         _find_draft, email_address, password, draft_id, to, subject
     )
-    if len(draft.to) != 1 or draft.cc or draft.bcc or not EMAIL_PATTERN.match(draft.to[0]):
+    one_recipient = len(draft.to) == 1 and EMAIL_PATTERN.fullmatch(draft.to[0])
+    if not one_recipient or draft.cc or draft.bcc:
         raise ValueError("The draft must have exactly one recipient, without Cc or Bcc")
 
     raw = draft.obj.as_bytes()
     fingerprint = hashlib.sha256(f"{folder}|{draft.uid}|".encode() + raw).hexdigest()
-    confirmed = await _confirm(ctx, _question(draft), fingerprint, SEND)
+    sender = _sender(draft, email_address)
+    confirmed = await _confirm(ctx, _question(draft, sender), fingerprint, SEND)
     if isinstance(confirmed, InputRequiredResult):
         return confirmed
     if not confirmed:
         return {"status": "cancelled"}
 
-    message = _prepare(raw, email_address)
+    message = _prepare(raw, email_address, sender)
     await send_emails._send_within_limit(email_address, password, message)
 
     # The email is gone: an error here must not look like a failed sending

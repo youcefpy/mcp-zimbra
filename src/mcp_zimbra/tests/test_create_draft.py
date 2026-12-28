@@ -73,7 +73,7 @@ def test_missing_drafts_folder_raises_a_clear_error(mailbox):
 
 
 @pytest.mark.parametrize(
-    "bad_to", ["", "not-an-email", "a@b.com\nBcc: x@y.com", "a@b.com, c@d.com"]
+    "bad_to", ["", "not-an-email", "a@b.com\nBcc: x@y.com", "a@b.com, c@d.com", "a@b.com\n"]
 )
 def test_invalid_recipient_is_rejected_before_any_connection(mailbox, bad_to):
     with pytest.raises(ValueError):

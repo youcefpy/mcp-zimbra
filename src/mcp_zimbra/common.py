@@ -33,7 +33,7 @@ from mcp_zimbra.config import (
 
 logger = logging.getLogger(__name__)
 auth = ZimbraAuth()
-EMAIL_PATTERN = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$")
+EMAIL_PATTERN = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+")  # use fullmatch
 
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 

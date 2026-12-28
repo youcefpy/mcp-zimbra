@@ -139,7 +139,7 @@ def test_nothing_is_sent_when_confirmation_is_not_supported(smtp):
 
 
 @pytest.mark.parametrize(
-    "bad_to", ["", "not-an-email", "a@b.com\nBcc: x@y.com", "a@b.com, c@d.com"]
+    "bad_to", ["", "not-an-email", "a@b.com\nBcc: x@y.com", "a@b.com, c@d.com", "a@b.com\n"]
 )
 def test_invalid_recipient_is_rejected_before_asking(smtp, bad_to):
     ctx = make_ctx()
@@ -268,7 +268,7 @@ def test_emails_confirmed_at_the_same_time_are_limited(smtp):
         return await asyncio.gather(*calls, return_exceptions=True)
 
     # A slow server: every email is confirmed before the first one is sent
-    smtp.server.send_message.side_effect = lambda message: time.sleep(0.05)
+    smtp.server.send_message.side_effect = lambda *a, **k: time.sleep(0.05)
     results = asyncio.run(send_all())
     assert smtp.server.send_message.call_count == 3
     assert sum(isinstance(r, RuntimeError) for r in results) == 5
