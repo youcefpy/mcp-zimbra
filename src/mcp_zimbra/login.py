@@ -8,7 +8,7 @@ from imaplib import IMAP4
 from dotenv import load_dotenv
 
 # from fastmcp import Client
-from imap_tools import MailboxLoginError
+from imap_tools import ImapToolsError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
@@ -199,7 +199,7 @@ async def _sign_in(rid: str, email: str, password: str, ip: str) -> Response:
     ip_limiter.record_failure(ip)
     try:
         valid = await run_in_threadpool(verify_credentials, email, password)
-    except (MailboxLoginError, IMAP4.error, OSError) as error:
+    except (ImapToolsError, IMAP4.error, OSError) as error:
         if isinstance(error, ssl.SSLCertVerificationError):
             # Not a simple outage: the owner of the server has to know
             logger.error("Certificate of the mail server refused: %s", error)

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
-from imap_tools import MailboxLoginError
+from imap_tools import MailboxFolderSelectError, MailboxLoginError, MailboxLogoutError
 from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
@@ -68,6 +68,24 @@ def test_unreachable_mail_server(provider, flow, web, error):
     # The same request still works once the server is back
     with patch.object(login_module, "verify_credentials", return_value=True):
         assert sign_in(web, rid).status_code == 302
+
+
+@pytest.mark.parametrize("step", ["open the inbox", "log out"])
+def test_mail_server_error_after_the_password(provider, flow, web, step):
+    """The password was accepted: this is not a failed login, nor an error 500."""
+    _, rid = flow
+    data = ("NO", [b"[SERVERBUG] Internal error"])
+    with patch.object(auth_module, "MailBox") as mailbox:
+        login = mailbox.return_value.login
+        if step == "open the inbox":
+            login.side_effect = MailboxFolderSelectError(data, "OK")
+        else:
+            login.return_value.__exit__.side_effect = MailboxLogoutError(data, "BYE")
+        response = sign_in(web, rid)
+    assert response.status_code == 503
+    assert "Mail server unreachable" in response.text
+    assert login_module.email_limiter.failures == {}
+    assert login_module.ip_limiter.failures == {}
 
 
 def test_attempts_sent_at_the_same_time_are_limited(provider, flow):
