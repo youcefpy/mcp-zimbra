@@ -5,6 +5,7 @@ a normal dictionary. The rest of the authentication code does not change.
 """
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -21,6 +22,10 @@ from mcp_zimbra.crypto import decrypt, encrypt
 
 # A session that is not refreshed for this long is deleted, password included
 SESSION_MAX_AGE = 30 * 24 * 3600
+
+PURGE_SECONDS = 3600
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS entries (
@@ -42,6 +47,8 @@ class Database:
             file.parent.mkdir(parents=True, exist_ok=True)
             file.touch(mode=0o600)  # on Linux, only the owner can read the file
         self.clock = clock
+        self.tables: list[SqliteDict] = []
+        self._closed = threading.Event()
         self._lock = threading.Lock()
         self._connection = sqlite3.connect(
             path, check_same_thread=False, isolation_level=None
@@ -52,8 +59,23 @@ class Database:
         with self._lock:
             return self._connection.execute(sql, values).fetchall()
 
+    def purge_every(self, seconds: float) -> None:
+        """Delete the old sessions in the background, even if nobody signs in."""
+
+        def purge() -> None:
+            while not self._closed.wait(seconds):
+                try:
+                    for table in self.tables:
+                        table.purge()
+                except sqlite3.Error:
+                    logger.exception("Old sessions not deleted: trying again later")
+
+        threading.Thread(target=purge, name="purge", daemon=True).start()
+
     def close(self) -> None:
-        self._connection.close()
+        self._closed.set()
+        with self._lock:
+            self._connection.close()
 
 
 class SqliteDict(MutableMapping[str, Any]):
@@ -75,7 +97,8 @@ class SqliteDict(MutableMapping[str, Any]):
         self._dump = dump
         self._load = load
         self._max_age = max_age
-        self._purge()
+        self.purge()
+        database.tables.append(self)
 
     @staticmethod
     def _hash(key: str) -> str:
@@ -84,7 +107,7 @@ class SqliteDict(MutableMapping[str, Any]):
     def _oldest(self) -> float:
         return self._database.clock() - self._max_age if self._max_age else 0
 
-    def _purge(self) -> None:
+    def purge(self) -> None:
         self._database.execute(
             "DELETE FROM entries WHERE name = ? AND updated_at < ?",
             self._name,
@@ -121,7 +144,7 @@ class SqliteDict(MutableMapping[str, Any]):
         return self._load(value)
 
     def __setitem__(self, key: str, value: Any) -> None:
-        self._purge()
+        self.purge()
         self._database.execute(
             "INSERT OR REPLACE INTO entries VALUES (?, ?, ?, ?)",
             self._name,
@@ -186,4 +209,8 @@ def persist(provider: Any, path: str, clock: Callable[[], float] = time.time) ->
 def persist_from_env(provider: Any) -> Database | None:
     """Use the file named by DATABASE_PATH, or stay in memory without it."""
     path = os.getenv("DATABASE_PATH")
-    return persist(provider, path) if path else None
+    if not path:
+        return None
+    database = persist(provider, path)
+    database.purge_every(PURGE_SECONDS)
+    return database

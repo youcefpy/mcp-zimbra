@@ -85,16 +85,23 @@ def _sender(draft: Any, email_address: str) -> Address:
     return Address(addr_spec=email_address)
 
 
+def _other_reply_address(draft: Any, sender: Address) -> str:
+    """Return where the replies go, if it is not to the sender."""
+    raw = " ".join(str(v) for v in draft.obj.get_all("Reply-To", []))
+    shown = ", ".join(a for a in draft.reply_to if a) or " ".join(raw.split())
+    return "" if shown.lower() == sender.addr_spec.lower() else shown
+
+
 def _question(draft: Any, sender: Address) -> str:
     # The hidden text is sent too, so the user must see it here
     html_text = _html_to_text(draft.html or "", keep_hidden=True)
     body = draft.text or html_text
     # On one line, so that a subject cannot fake extra lines
     subject = " ".join(draft.subject.split())
-    question = (
-        f"Send this draft?\nFrom: {sender}\nTo: {draft.to[0]}\n"
-        f"Subject: {subject}\n\n"
-    )
+    question = f"Send this draft?\nFrom: {sender}\nTo: {draft.to[0]}\n"
+    if reply_to := _other_reply_address(draft, sender):
+        question += f"Replies go to: {reply_to}\n"
+    question += f"Subject: {subject}\n\n"
     # Most mail apps show the HTML version: the user must see it if it differs
     if draft.text and draft.html and draft.text.split() != html_text.split():
         question += (

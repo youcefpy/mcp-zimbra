@@ -6,10 +6,12 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+from imap_tools import MailboxLoginError
 from starlette.applications import Starlette
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from mcp_zimbra import auth as auth_module
 from mcp_zimbra import login as login_module
 from mcp_zimbra.ratelimit import FailureLimiter
 
@@ -137,3 +139,12 @@ def test_a_short_name_is_not_an_email_address(provider, flow, web):
         response = web.post("/login", data={"rid": rid, "email": "bob", "password": "x"})
     assert "full email address" in response.text
     check.assert_not_called()
+
+
+def test_temporary_refusal_is_not_a_wrong_password(provider, flow, web):
+    _, rid = flow
+    refusal = MailboxLoginError(("NO", [b"[UNAVAILABLE] Try later"]), "OK")
+    with patch.object(auth_module, "MailBox") as mailbox:
+        mailbox.return_value.login.side_effect = refusal
+        responses = [sign_in(web, rid) for _ in range(6)]
+    assert [response.status_code for response in responses] == [503] * 6

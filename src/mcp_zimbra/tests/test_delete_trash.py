@@ -31,6 +31,7 @@ def box(monkeypatch):
         SimpleNamespace(name="INBOX", delim="/", flags=()),
         SimpleNamespace(name="Corbeille", delim="/", flags=("\\Trash",)),
     ]
+    box.client.capabilities = ("IMAP4REV1", "UIDPLUS")
     box.uids.return_value = ["1", "2"]
     box.fetch.return_value = [message("2"), message("1")]
     monkeypatch.setattr(common, "MailBox", mailbox_class)
@@ -67,7 +68,7 @@ def test_confirmed_trash_is_deleted_forever(box, mode):
     assert "PERMANENTLY" in questions[0]
     assert "Old news" in questions[0]
     assert {c.args[0] for c in box.folder.set.call_args_list} == {"Corbeille"}
-    box.delete.assert_called_once_with(["1", "2"], chunks=CHUNK)
+    box.delete.assert_called_once_with(["1", "2"], chunks=CHUNK, uid_expunge=True)
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -100,4 +101,4 @@ def test_a_changed_trash_is_confirmed_again(box):
     box.uids.side_effect = [["1"]] + [["1", "2"]] * 3
     _, questions = run()
     assert len(questions) == 2
-    box.delete.assert_called_once_with(["1", "2"], chunks=CHUNK)
+    box.delete.assert_called_once_with(["1", "2"], chunks=CHUNK, uid_expunge=True)

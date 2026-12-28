@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 import time
 from typing import Any
@@ -17,6 +18,7 @@ from mcp_zimbra.config import (
     BASE_URL,
     IMAP_HOST,
     LOOPBACK_HOSTS,
+    MAX_REGISTRATIONS,
     REQUEST_TTL_SECONDS,
 )
 from mcp_zimbra.crypto import decrypt, encrypt
@@ -25,7 +27,14 @@ from mcp_zimbra.ratelimit import FailureLimiter
 # An assistant that nobody signed in with for this long is forgotten
 UNUSED_CLIENT_MAX_AGE = 7 * 24 * 3600
 
-registration_limiter = FailureLimiter(max_failures=20, window_seconds=3600)
+registration_limiter = FailureLimiter(
+    max_failures=MAX_REGISTRATIONS, window_seconds=3600
+)
+
+# Login refusals that say nothing about the password (RFC 5530)
+TEMPORARY_REFUSALS = re.compile(
+    r"UNAVAILABLE|INUSE|LIMIT|SERVERBUG|CONTACTADMIN|TEMPORAR|TOO MANY", re.IGNORECASE
+)
 
 
 def _client_address() -> str | None:
@@ -226,9 +235,14 @@ class ZimbraAuth(InMemoryOAuthProvider):
         return stored
 
 def verify_credentials(email, password) -> bool:
-    """Return True if OVH Accept this email and password via IMAP """ 
+    """Return True if OVH Accept this email and password via IMAP
+
+    Raise MailboxLoginError if the server refuses all logins for now.
+    """
     try :
         with MailBox(host=IMAP_HOST,timeout=10).login(email,password):
             return True
-    except MailboxLoginError:
+    except MailboxLoginError as error:
+        if TEMPORARY_REFUSALS.search(str(error)):
+            raise
         return False

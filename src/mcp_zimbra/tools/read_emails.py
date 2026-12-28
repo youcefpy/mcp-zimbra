@@ -1,3 +1,4 @@
+from collections import Counter
 from html.parser import HTMLParser
 from typing import Any
 
@@ -62,6 +63,17 @@ class _TextExtractor(HTMLParser):
         "h4", "h5", "h6", "header", "hr", "li", "ol", "p", "pre", "section", "table",
         "title", "tr", "ul",
     )
+    # The end tags of the parts of a table and of a list are optional: a part also
+    # ends where the next one starts, or where its parent ends
+    LISTS = ("dl", "menu", "ol", "ul")
+    ITEMS = {"li": "item", "dt": "definition", "dd": "definition"}
+    TABLE_RANKS = {  # a part ends the parts of the same rank or higher
+        "table": 0,
+        "caption": 1, "colgroup": 1, "tbody": 1, "tfoot": 1, "thead": 1,
+        "tr": 2,
+        "td": 3, "th": 3,
+    }
+    IN_A_CELL = 4  # the rank of any other tag
 
     def __init__(self, keep_hidden: bool = False) -> None:
         super().__init__()
@@ -69,6 +81,8 @@ class _TextExtractor(HTMLParser):
         self._keep_hidden = keep_hidden
         self._hidden_tag: str | None = None  # the tag that hides the current text
         self._depth = 0  # how many tags with this name are open inside it
+        self._open: Counter[str] = Counter()  # the open tables and lists
+        self._open_before: Counter[str] = Counter()  # same, where the hidden tag is
 
     def _separate(self, tag: str) -> None:
         """Keep blocks apart, but not inline tags: they can be inside a word."""
@@ -77,17 +91,45 @@ class _TextExtractor(HTMLParser):
         elif tag in self.CELLS:
             self.parts.append(" ")
 
+    def _ends_hidden_part(self, tag: str, closing: bool) -> bool:
+        """Tell if this start or end tag also ends the tag that hides the text."""
+        hidden = self._hidden_tag
+        if hidden is None or hidden in self.NEVER_SHOWN:
+            return closing and tag == hidden
+        if hidden == "p" and tag in self.BLOCKS and tag != "br":
+            return True  # a paragraph ends where another block starts or ends
+        if tag == "table" or tag in self.LISTS:
+            return closing and self._open[tag] < self._open_before[tag]
+
+        same_table = self._open["table"] == self._open_before["table"]
+        if tag in self.TABLE_RANKS:
+            rank = self.TABLE_RANKS[tag]
+            hidden_rank = self.TABLE_RANKS.get(hidden, self.IN_A_CELL)
+            if not same_table or (hidden_rank == self.IN_A_CELL and not self._open["table"]):
+                return False
+            if rank == hidden_rank:
+                return not closing or tag == hidden
+            return rank < hidden_rank
+        if hidden in self.ITEMS:
+            same_list = all(self._open[n] == self._open_before[n] for n in self.LISTS)
+            same_kind = self.ITEMS.get(tag) == self.ITEMS[hidden]
+            return same_table and same_list and same_kind
+        if tag == hidden:
+            self._depth += -1 if closing else 1
+        return self._depth == 0
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._separate(tag)
-        if self._hidden_tag == "p" and tag in self.BLOCKS and tag != "br":
-            self._hidden_tag = None  # a paragraph ends where another block starts
-        if self._hidden_tag is not None:
-            if tag == self._hidden_tag:
-                self._depth += 1
-        elif tag in self.NEVER_SHOWN or (
-            tag not in self.EMPTY and not self._keep_hidden and _is_hidden(attrs)
+        if tag == "table" or tag in self.LISTS:
+            self._open[tag] += 1
+        if self._ends_hidden_part(tag, closing=False):
+            self._hidden_tag = None
+        if self._hidden_tag is None and (
+            tag in self.NEVER_SHOWN
+            or (tag not in self.EMPTY and not self._keep_hidden and _is_hidden(attrs))
         ):
             self._hidden_tag, self._depth = tag, 1
+            self._open_before = self._open.copy()
 
     def handle_startendtag(
         self, tag: str, attrs: list[tuple[str, str | None]]
@@ -97,12 +139,10 @@ class _TextExtractor(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         self._separate(tag)
-        if tag == self._hidden_tag:
-            self._depth -= 1
-            if self._depth == 0:
-                self._hidden_tag = None
-        elif self._hidden_tag == "p" and tag in self.BLOCKS:
-            self._hidden_tag = None  # the end of its parent also ends a paragraph
+        if self._open[tag] > 0:
+            self._open[tag] -= 1
+        if self._ends_hidden_part(tag, closing=True):
+            self._hidden_tag = None
 
     def handle_data(self, data: str) -> None:
         if self._hidden_tag is None:
@@ -131,6 +171,12 @@ def _fetch_start(mailbox: Any, uid: str) -> MailMessage:
         if status == "OK" and isinstance(item, tuple):
             return MailMessage.from_bytes(item[1])
     raise ValueError(f"Email {uid} not found")
+
+
+def _cut_in_text(message: MailMessage) -> bool:
+    """Tell if a partial download stopped inside the text, not inside a file."""
+    *_, last = message.obj.walk()
+    return last.get_content_maintype() == "text" and not last.get_filename()
 
 
 def read_email(uid: str) -> dict:
@@ -163,9 +209,12 @@ def read_email(uid: str) -> dict:
         raise ValueError(f"Email {uid} not found")
 
     message = messages[0]
-    body = message.text or _html_to_text(message.html or "")
+    # Some emails have an HTML version, and a text version with only blanks
+    body = message.text if message.text.strip() else _html_to_text(message.html or "")
     # Without any text in the first part, the text may be further
-    truncated = len(body) > MAX_BODY_CHARS or (partial and not body)
+    truncated = len(body) > MAX_BODY_CHARS or (
+        partial and (not body or _cut_in_text(message))
+    )
 
     return {
         "uid": uid,

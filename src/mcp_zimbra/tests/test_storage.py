@@ -1,5 +1,7 @@
 import asyncio
+import time
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 from cryptography.fernet import Fernet
@@ -7,7 +9,13 @@ from mcp.server.auth.provider import AuthorizationParams
 from mcp.shared.auth import OAuthClientInformationFull
 
 from mcp_zimbra.auth import ZimbraAuth
-from mcp_zimbra.storage import SESSION_MAX_AGE, persist, persist_from_env
+from mcp_zimbra.storage import (
+    PURGE_SECONDS,
+    SESSION_MAX_AGE,
+    Database,
+    persist,
+    persist_from_env,
+)
 
 ACCOUNT = ("user@example.com", "my-mailbox-password")
 
@@ -164,3 +172,30 @@ def test_without_a_path_nothing_is_written(monkeypatch):
     provider = ZimbraAuth()
     assert persist_from_env(provider) is None
     assert isinstance(provider.accounts, dict)
+
+
+def test_old_sessions_are_deleted_without_any_activity(server, tmp_path):
+    provider = ZimbraAuth()
+    database = persist(provider, str(tmp_path / "idle.db"), lambda: server.now)
+    sign_in(provider, new_client())
+    count = "SELECT COUNT(*) FROM entries WHERE name = 'accounts'"
+    try:
+        database.purge_every(0.01)
+        time.sleep(0.1)
+        assert database.execute(count) == [(2,)]  # still valid
+
+        server.now += SESSION_MAX_AGE + 1
+        deadline = time.monotonic() + 5
+        while database.execute(count) != [(0,)] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert database.execute(count) == [(0,)]
+    finally:
+        database.close()
+
+
+def test_the_server_deletes_old_sessions_in_the_background(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "mcp.db"))
+    with patch.object(Database, "purge_every") as purge_every:
+        database = persist_from_env(ZimbraAuth())
+    database.close()
+    purge_every.assert_called_once_with(PURGE_SECONDS)

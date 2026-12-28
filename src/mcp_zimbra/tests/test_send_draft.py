@@ -30,6 +30,7 @@ class Mailbox:
         self.drafts = {}
         self.sent, self.trash = [], []
         self.folder = SimpleNamespace(list=lambda: FOLDERS, set=lambda name: None)
+        self.client = SimpleNamespace(capabilities=("IMAP4REV1", "UIDPLUS"))
         self.move_error = None
 
     def login(self, *credentials):
@@ -75,7 +76,7 @@ class Mailbox:
     def append(self, raw, folder, flag_set):
         self.sent.append((folder, raw))
 
-    def move(self, uids, folder):
+    def move(self, uids, folder, uid_expunge):
         if self.move_error:
             raise self.move_error
         self.trash += [(folder, uid) for uid in uids]
@@ -230,7 +231,8 @@ def test_modern_flow_sends_only_what_was_confirmed(box, edited):
 )
 def test_different_html_version_is_shown(html, warned):
     draft = SimpleNamespace(
-        text="Hi Bob\n", html=html, subject="Hello", to=("bob@example.com",), attachments=[]
+        text="Hi Bob\n", html=html, subject="Hello", to=("bob@example.com",), attachments=[],
+        obj=EmailMessage(), reply_to=(),
     )
     question = send_drafts._question(draft, Address(addr_spec=ME))
     assert "Hi Bob" in question
@@ -256,3 +258,19 @@ def test_the_sender_chosen_in_the_webmail_is_kept(box, chosen, name, address):
     assert f"From: {sender}\n" in question
     # What is saved in the Sent folder can be read again
     assert MailMessage.from_bytes(box.sent[0][1]).from_ == address
+
+
+@pytest.mark.parametrize("reply_to, shown", [
+    ("Other <other@example.org>", "\nReplies go to: other@example.org\n"),
+    ("not an address", "\nReplies go to: "),
+    ("Me@example.com", None),  # the sender, as usual
+])
+def test_another_reply_address_is_shown(box, reply_to, shown):
+    box.add("7", Reply_To=reply_to)
+    ctx = make_ctx()
+    run(ctx, draft_id="<1@example.com>")
+    question = ctx.elicit.call_args.args[0]
+    if shown:
+        assert shown in question
+    else:
+        assert "Replies go to" not in question

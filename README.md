@@ -78,6 +78,7 @@ DATABASE_PATH=data/mcp.db
 | `SERVER_HOST` | Optional. Address the server listens on: `127.0.0.1` by default, `0.0.0.0` in the Docker image. |
 | `FASTMCP_HTTP_ALLOWED_HOSTS` | Public hostnames allowed to reach the server, needed behind a tunnel or proxy |
 | `ALLOWED_REDIRECT_URIS` | Optional. Extra OAuth redirect URIs, separated by commas, for other MCP clients. Claude and Mistral are always allowed. |
+| `MAX_REGISTRATIONS` | Optional. Registrations of assistants allowed per hour for each IP address, 20 by default. Increase it for a public server: an assistant can register all its users from the same address. |
 | `FORWARDED_ALLOW_IPS` | Optional. Address of the proxy in front of the server, `127.0.0.1` and `::1` by default. See [Behind a proxy with Docker](#behind-a-proxy-with-docker). |
 
 The values above are for OVHcloud. For another provider, use the IMAP and SMTP settings from its documentation.
@@ -118,7 +119,7 @@ Only do this when the port is published on `127.0.0.1`, as above, and the proxy 
 
 ### 4. Make it reachable over HTTPS
 
-Assistants sush as Claude connects to custom connectors from the internet, so it cannot reach `localhost`. For a quick test, open a tunnel with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/):
+Assistants such as Claude connect to custom connectors from the internet, so they cannot reach `localhost`. For a quick test, open a tunnel with [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/):
 
 ```bash
 cloudflared tunnel --url http://localhost:8000
@@ -141,6 +142,15 @@ FASTMCP_HTTP_ALLOWED_HOSTS='["your-tunnel.trycloudflare.com"]'
 4. Follow the remaining steps, then sign in with your email address and mailbox password.
 
 #### 5.2 Connect ChatGPT
+
+ChatGPT uses a different redirect address for each connector, so the server refuses it until you allow it. Copy the callback URL shown on the page of the connector in ChatGPT, add it to `.env`, then restart the server:
+
+```dotenv
+ALLOWED_REDIRECT_URIS=https://chatgpt.com/connector/oauth/YOUR_CONNECTOR_ID
+```
+
+The complete address is needed: the start of it is not enough. Separate several addresses with commas.
+
 1. Open `Plugin`.
 2. Click **+ Add**, then **Add custom connector**.
 3. Enter a name and your server URL, ending with `/mcp`: `https://your-tunnel.trycloudflare.com/mcp`.
@@ -163,11 +173,12 @@ You can now ask: "Show me my last 5 emails."
 | `421 Misdirected Request` | `FASTMCP_HTTP_ALLOWED_HOSTS` must contain the hostname only, without `https://` |
 | The connector cannot connect | The server and the tunnel are running, `BASE_URL` matches the current tunnel address, and the connector URL ends with `/mcp` |
 | You have to sign in again after a restart | Set `DATABASE_PATH`, and keep the same `ENCRYPTION_KEY` |
+| `Redirect URI not allowed` | Add the complete callback URL of the assistant to `ALLOWED_REDIRECT_URIS`, then restart the server |
 | A new tool does not appear | Restart the server, reconnect the connector and start a new conversation |
 
 ## Security
 
-- Mailbox passwords and tokens are encrypted before they are stored. A session that is unused for 30 days is deleted.
+- Mailbox passwords and tokens are encrypted before they are stored. A session that is unused for 30 days is deleted. Without `DATABASE_PATH`, sessions stay in memory until the server stops.
 - Whoever runs the server holds the encryption key. Only sign in to a server you trust.
 - Failed logins, sent emails and registrations of assistants are rate limited.
 - Removing the connector from an assistant may not tell this server. Ask the assistant to sign out first: this deletes your saved password. Otherwise it is deleted after 30 days without use.

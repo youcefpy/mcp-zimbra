@@ -75,10 +75,11 @@ def test_invalid_uid_is_rejected_before_any_connection(mailbox, bad_uid):
     mailbox.cls.assert_not_called()
 
 
-def test_long_body_is_truncated(mailbox):
-    mailbox.box.fetch.return_value = [make_message(text="a" * 50_000)]
+def test_long_body_is_truncated(mailbox, monkeypatch):
+    monkeypatch.setattr(read_emails, "MAX_BODY_CHARS", 100)
+    mailbox.box.fetch.return_value = [make_message(text="a" * 101)]
     result = read_emails.read_email("42")
-    assert len(result["body"]) <= read_emails.MAX_BODY_CHARS
+    assert result["body"] == "a" * 100
     assert result["truncated"] is True
 
 
@@ -163,6 +164,29 @@ def test_hidden_text_is_removed(html, text):
     assert read_emails._html_to_text(html) == text
 
 
+@pytest.mark.parametrize("html, text", [
+    # Without the optional end tags, the hidden part ends with the next one
+    ("<ul><li hidden>no<li>one</ul><p>two</p>", "one\ntwo"),
+    ("<ul><li hidden>no</ul>one", "one"),
+    ("<dl><dt hidden>no<dd>one</dl><p>two", "one\ntwo"),
+    ("<table><tr><td hidden>no<td>one</table>two", "one\ntwo"),
+    ("<table><tr hidden><td>no<td>no<tr><td>one</table>two", "one\ntwo"),
+    ("<table><tbody hidden><tr><td>no<tbody><tr><td>one</table>", "one"),
+    ("<table><tr><td><div hidden>no</td><td>one</table>two", "one\ntwo"),
+    # What is inside the hidden part stays hidden
+    ("<ul><li hidden>no<ul><li>no<li>no</ul>no</li><li>one</ul>", "one"),
+    ("<ul hidden><li>no<li>no</ul>one", "one"),
+    ("<table hidden><tr><td>no<tr><td>no</table>one", "one"),
+    ("<table><tr><td hidden>no<table><tr><td>no</table>no<td>one</table>", "one"),
+    ("<div hidden><ul><li>no<li>no</ul><table><tr><td>no</table>no</div>one", "one"),
+    # An end tag that closes nothing does not end it
+    ("<div hidden>no</ul></table></td>no</div>one", "one"),
+    ("<li hidden>no</ul>no", ""),
+])
+def test_hidden_part_without_end_tag(html, text):
+    assert read_emails._html_to_text(html) == text
+
+
 def test_hidden_text_can_be_kept_to_show_it():
     assert "secret" in read_emails._html_to_text(HIDDEN, keep_hidden=True)
 
@@ -188,6 +212,46 @@ def test_large_email_is_not_downloaded_whole(mailbox, monkeypatch):
     assert result["body"].strip() == "Hello Bob"
     assert result["attachments"] == ["first.jpg"]
     assert result["all_attachments_listed"] is False
+
+
+LARGE_IMAGE = f"<p>Start</p><img src='data:image/png;base64,{'A' * 9000}'><p>End</p>"
+
+
+@pytest.mark.parametrize("text, subtype, file, body, truncated", [
+    # The download stops inside the text: its end is missing
+    (LARGE_IMAGE, "html", None, "Start", True),
+    (LARGE_IMAGE, "html", "photo.jpg", "Start", True),
+    # It stops before any visible text
+    (f"<style>{'a' * 9000}</style><p>End</p>", "html", None, "", True),
+    # It stops inside a file: the text is complete
+    ("Hello Bob", "plain", "photo.jpg", "Hello Bob", False),
+    ("<p>Hello Bob</p>", "html", "photo.jpg", "Hello Bob", False),
+    ("Hello Bob", "plain", "log.txt", "Hello Bob", False),
+])
+def test_large_email_tells_if_its_text_is_cut(
+    mailbox, monkeypatch, text, subtype, file, body, truncated
+):
+    message = EmailMessage()
+    message["From"], message["Subject"] = "alice@example.com", "Photos"
+    message["Date"] = "Sat, 19 Dec 2026 10:00:00 +0000"
+    message.set_content(text, subtype=subtype)
+    if file:
+        kind = ("text", "plain") if file.endswith(".txt") else ("image", "jpeg")
+        message.add_attachment(b"x" * 9000, *kind, filename=file)
+    raw = message.as_bytes()
+    monkeypatch.setattr(read_emails, "MAX_DOWNLOAD_BYTES", 5000)
+    mailbox.box.fetch.return_value = [make_message(size=len(raw))]
+    mailbox.box.client.uid.return_value = ("OK", [(b"1 (UID 42", raw[:5000]), b")"])
+
+    result = read_emails.read_email("42")
+    assert result["body"].strip() == body
+    assert result["truncated"] is truncated
+
+
+@pytest.mark.parametrize("html, body", [("<p>Real content</p>", "Real content"), ("", "")])
+def test_blank_text_part_does_not_replace_the_html(mailbox, html, body):
+    mailbox.box.fetch.return_value = [make_message(text=" \n\u00a0", html=html)]
+    assert read_emails.read_email("42")["body"] == body
 
 
 def test_small_email_lists_all_attachments(mailbox):

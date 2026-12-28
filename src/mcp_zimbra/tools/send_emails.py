@@ -31,10 +31,19 @@ def _save_to_sent(email_address: str, password: str, message: EmailMessage) -> N
 
 
 def _send(email_address: str, password: str, message: EmailMessage) -> None:
-    with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as server:
-        server.login(email_address, password)
-        # The account is the envelope sender, even when From shows an alias
-        server.send_message(message, from_addr=email_address)
+    sent = False
+    try:
+        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+            server.login(email_address, password)
+            # The account is the envelope sender, even when From shows an alias
+            server.send_message(message, from_addr=email_address)
+            sent = True
+    except OSError:  # includes all the errors of smtplib
+        # The email is gone: an error on closing must not look like a failed
+        # sending, or the user could send it twice
+        if not sent:
+            raise
+        logger.warning("Email sent, but the SMTP connection was not closed properly")
     try:
         _save_to_sent(email_address, password, message)
     except Exception:

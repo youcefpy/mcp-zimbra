@@ -34,6 +34,7 @@ def folder(name, *flags):
 def box(monkeypatch):
     mailbox_class = MagicMock()
     box = mailbox_class.return_value.login.return_value.__enter__.return_value
+    box.client.capabilities = ("IMAP4REV1", "UIDPLUS")
     box.folder.list.return_value = [
         folder("INBOX"),
         folder("Trash", "\\Trash"),
@@ -69,7 +70,7 @@ def test_confirmed_emails_go_to_the_trash(box, mode):
     result, questions = run(delete_emails, {"on": "2026-12-21"}, mode=mode)
     assert result["status"] == "moved_to_trash"
     assert "Promo" in questions[0]
-    box.move.assert_called_once_with(["1", "2"], "Trash")
+    box.move.assert_called_once_with(["1", "2"], "Trash", uid_expunge=True)
 
 
 @pytest.mark.parametrize("mode", MODES)
@@ -98,7 +99,7 @@ def test_drafts_match_the_exact_recipient_only(box):
 def test_spams_are_taken_from_the_junk_folder(box):
     run(delete_spams, {})
     assert call("Junk") in box.folder.set.call_args_list
-    box.move.assert_called_once_with(["1", "2"], "Trash")
+    box.move.assert_called_once_with(["1", "2"], "Trash", uid_expunge=True)
 
 
 def test_nothing_found_asks_nothing(box):
@@ -114,7 +115,7 @@ def test_a_changed_list_is_confirmed_again(box):
     ] * 3
     _, questions = run(delete_spams, {})
     assert len(questions) == 2
-    box.move.assert_called_once_with(["1", "2"], "Trash")
+    box.move.assert_called_once_with(["1", "2"], "Trash", uid_expunge=True)
 
 
 @pytest.mark.parametrize(
@@ -140,7 +141,7 @@ def test_similar_addresses_do_not_use_up_the_limit(box):
     box.fetch.side_effect = lambda *a, **k: iter(messages[: k.get("limit")])
     result, _ = run(delete_drafts, {"recipient": "bob@example.com"})
     assert result["deleted"] == 1
-    box.move.assert_called_once_with(["99"], "Trash")
+    box.move.assert_called_once_with(["99"], "Trash", uid_expunge=True)
 
 
 def test_more_than_a_batch_is_reported(box):
@@ -148,3 +149,23 @@ def test_more_than_a_batch_is_reported(box):
     result, _ = run(delete_drafts, {})
     assert result["deleted"] == common.MAX_BATCH
     assert result["more_remaining"] is True
+
+
+def test_messages_deleted_by_another_app_are_not_removed(box):
+    """Without MOVE and UIDPLUS, the server can only empty the whole folder."""
+    box.client.capabilities = ("IMAP4REV1",)
+    box.uids.return_value = ["1", "7"]  # 7 was marked by another mail app
+    with pytest.raises(ToolError, match="Nothing was done"):
+        run(delete_emails, {"on": "2026-12-21"})
+    box.move.assert_not_called()
+
+    box.uids.return_value = []
+    run(delete_emails, {"on": "2026-12-21"})
+    box.move.assert_called_once_with(["1", "2"], "Trash", uid_expunge=False)
+
+
+def test_a_server_with_move_needs_no_check(box):
+    box.client.capabilities = ("IMAP4REV1", "MOVE")
+    run(delete_emails, {"on": "2026-12-21"})
+    box.move.assert_called_once()
+    box.uids.assert_not_called()

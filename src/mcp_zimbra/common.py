@@ -18,7 +18,7 @@ from mcp.types import ElicitRequest, ElicitRequestFormParams, InputRequiredResul
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 from mcp_types import ElicitResult
 
-from mcp_zimbra.auth import ZimbraAuth
+from mcp_zimbra.auth import TEMPORARY_REFUSALS, ZimbraAuth
 from mcp_zimbra.config import (
     CANCEL,
     CHUNK,
@@ -68,12 +68,6 @@ def _close_session() -> None:
     token = get_access_token()
     if token is not None:
         auth.close_session(token.token)
-
-
-# Refusals that say nothing about the password (RFC 5530)
-TEMPORARY_REFUSALS = re.compile(
-    r"UNAVAILABLE|INUSE|LIMIT|SERVERBUG|CONTACTADMIN|TEMPORAR|TOO MANY", re.IGNORECASE
-)
 
 
 @contextmanager
@@ -179,13 +173,31 @@ def _search(
     return folder, messages
  
  
+def _uid_expunge(mailbox: Any, uids: list[str]) -> bool:
+    """Tell if the server can remove only these messages from the current folder.
+
+    Otherwise, removing them also removes for good all the messages that another
+    mail app marked as deleted: refuse if there are any.
+    """
+    if "UIDPLUS" in mailbox.client.capabilities:
+        return True
+    if set(mailbox.uids(AND(deleted=True))) - set(uids):
+        raise RuntimeError(
+            "Nothing was done: other messages of this folder are marked as deleted by "
+            "another mail app, and this mail server would remove them for good too"
+        )
+    return False
+
+
 def _move_to_trash(
     email_address: str, password: str, folder: str, uids: list[str]
 ) -> None:
     with MailBox(IMAP_HOST, timeout=10).login(email_address, password) as mailbox:
         trash = _find_folder(mailbox, "\\Trash")
         mailbox.folder.set(folder)
-        mailbox.move(uids, trash)
+        # With MOVE, the server never removes anything else
+        safe = "MOVE" in mailbox.client.capabilities or _uid_expunge(mailbox, uids)
+        mailbox.move(uids, trash, uid_expunge=safe)
  
  
 def _question_delete_trash(folder: str, messages: list[Any], more: bool) -> str:
@@ -305,7 +317,7 @@ def _delete_forever(
 ) -> None:
     with MailBox(IMAP_HOST, timeout=30).login(email_address, password) as mailbox:
         mailbox.folder.set(folder)
-        mailbox.delete(uids, chunks=CHUNK)
+        mailbox.delete(uids, chunks=CHUNK, uid_expunge=_uid_expunge(mailbox, uids))
 
 
 def _question(folder: str, total: int, shown: list[Any]) -> str:

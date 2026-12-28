@@ -3,7 +3,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 name = "mcp-zimbra"
 version = "0.1.0"
-description = "Add your description here"
+description = "MCP server to search, read, draft, send and delete the emails of a Zimbra mailbox"
 readme = "README.md"
 authors = [
     { name = "Youcef", email = "youcefboutiche@hotmail.fr" }

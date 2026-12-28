@@ -1,4 +1,5 @@
 import asyncio
+import smtplib
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -282,3 +283,10 @@ def test_another_case_is_the_same_mailbox(smtp, monkeypatch):
     smtp.get_token.return_value = SimpleNamespace(token="upper-token")
     with pytest.raises(RuntimeError, match="limit"):
         run(make_ctx())
+
+
+def test_still_sent_when_the_connection_closes_badly(smtp):
+    closing = smtp.cls.return_value.__exit__
+    closing.side_effect = smtplib.SMTPResponseException(421, b"Bye")
+    assert run(make_ctx())["status"] == "sent"
+    smtp.box.append.assert_called_once()
