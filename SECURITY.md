@@ -17,7 +17,7 @@ Security fixes target the latest code on the `main` branch.
 - Access to the tools requires signing in through OAuth with a mailbox.
 - Stored passwords and tokens are encrypted with `ENCRYPTION_KEY`.
 - Only known OAuth redirect URIs are accepted.
-- Failed logins, sent emails and registrations of assistants are rate limited.
+- Failed logins, login requests, sent emails and registrations of assistants are rate limited.
 - Signing out deletes the stored password and tokens of the session.
 - Sending and deleting require the user's confirmation.
 

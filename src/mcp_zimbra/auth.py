@@ -8,10 +8,15 @@ from urllib.parse import parse_qs, urlparse
 from fastmcp.server.auth.providers.in_memory import InMemoryOAuthProvider
 from fastmcp.server.dependencies import get_http_request
 from imap_tools import MailboxLoginError
-from mcp.server.auth.provider import AuthorizationCode, RefreshToken, RegistrationError
+from mcp.server.auth.provider import (
+    AuthorizationCode,
+    AuthorizeError,
+    RefreshToken,
+    RegistrationError,
+)
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, BaseModel
 
 from mcp_zimbra.config import (
     ALLOWED_REDIRECT_URIS,
@@ -32,6 +37,12 @@ registration_limiter = FailureLimiter(
     max_failures=MAX_REGISTRATIONS, window_seconds=3600
 )
 
+# Anyone can start a login, without a password, and each one stays in memory until it
+# expires: limit their size, their number for each address, and their total
+MAX_REQUEST_CHARS = 10_000
+MAX_PENDING = 2000
+authorize_limiter = FailureLimiter(max_failures=100, window_seconds=REQUEST_TTL_SECONDS)
+
 # Login refusals that say nothing about the password (RFC 5530)
 TEMPORARY_REFUSALS = re.compile(
     r"UNAVAILABLE|INUSE|LIMIT|SERVERBUG|CONTACTADMIN|TEMPORAR|TOO MANY", re.IGNORECASE
@@ -45,6 +56,10 @@ def _client_address() -> str | None:
     except RuntimeError:
         return None
     return request.client.host if request.client else "unknown"
+
+
+def _is_too_large(value: BaseModel) -> bool:
+    return len(value.model_dump_json()) > MAX_REQUEST_CHARS
 
 
 def _extra_allowed_uris() -> set[str]:
@@ -91,6 +106,11 @@ class ZimbraAuth(InMemoryOAuthProvider):
                 error="invalid_redirect_uri",
                 error_description="Redirect URI not allowed",
             )
+        if _is_too_large(client_info):
+            raise RegistrationError(
+                error="invalid_client_metadata",
+                error_description="Client metadata too large",
+            )
         # Anyone can register, without a password: do not let them fill the storage
         address = _client_address()
         if address is not None:
@@ -113,6 +133,10 @@ class ZimbraAuth(InMemoryOAuthProvider):
 
     async def authorize(self, client, params):
         """Store the authorization request and return the login page URL."""
+        if _is_too_large(client) or _is_too_large(params):
+            raise AuthorizeError(
+                error="invalid_request", error_description="Request too large"
+            )
         now = time.time()
 
         # Drop expired requests so the registry does not grow forever
@@ -121,6 +145,17 @@ class ZimbraAuth(InMemoryOAuthProvider):
             for rid, request in self.pending.items()
             if request[2] > now
         }
+
+        address = _client_address()
+        if len(self.pending) >= MAX_PENDING or (
+            address is not None and authorize_limiter.is_blocked(address)
+        ):
+            raise AuthorizeError(
+                error="temporarily_unavailable",
+                error_description="Too many login requests. Try again later.",
+            )
+        if address is not None:
+            authorize_limiter.record_failure(address)
 
         rid = secrets.token_urlsafe(32)
         self.pending[rid] = (client, params, now + REQUEST_TTL_SECONDS)
