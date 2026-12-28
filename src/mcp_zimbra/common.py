@@ -39,7 +39,7 @@ auth = ZimbraAuth()
 # and encoded words (=?utf-8?q?...?=): with them, an email could go to another address
 # than the one the user confirmed.
 _PART = r'[^@\s,;:<>()\[\]"\\]+'
-EMAIL_PATTERN = re.compile(rf"(?!.*=\?){_PART}@{_PART}\.{_PART}")
+EMAIL_PATTERN = re.compile(rf"(?=[!-~]+\Z)(?!.*=\?){_PART}@{_PART}\.{_PART}")
 
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 
