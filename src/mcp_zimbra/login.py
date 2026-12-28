@@ -1,4 +1,4 @@
-# import asyncio
+import asyncio
 import html
 import logging
 import ssl
@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 # from fastmcp import Client
 from imap_tools import MailboxLoginError
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import HTMLResponse, RedirectResponse
+from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from mcp_zimbra.auth import verify_credentials
 from mcp_zimbra.common import EMAIL_PATTERN, _has_control_characters, auth
@@ -22,6 +22,10 @@ logger = logging.getLogger(__name__)
 
 email_limiter = FailureLimiter(max_failures=5, window_seconds=15 * 60)
 ip_limiter = FailureLimiter(max_failures=20, window_seconds=15 * 60)
+
+# (rid, email, password) -> login in progress, or that has just succeeded
+attempts: dict[tuple[str, str, str], asyncio.Task[Response]] = {}
+KEEP_SUCCESS_SECONDS = 10
 
 
 LOGIN_CSS = """
@@ -110,25 +114,64 @@ def _page(content: str, status_code: int = 200) -> HTMLResponse:
     return HTMLResponse(content, status_code=status_code, headers=PAGE_HEADERS)
 
 
-async def login_page(request):
-    form = await request.form() if request.method == "POST" else {}
-    rid = str(form.get("rid") or request.query_params.get("rid", ""))
+def _expired_page() -> HTMLResponse:
+    return _page(
+        "This login request has expired. Please start again from your assistant.",
+        status_code=400,
+    )
 
+
+def _redirect_uri(rid: str) -> str | None:
+    """Return the address that asks for access, or None if the request expired."""
     pending = auth.pending.get(rid)
     if pending is None or pending[2] < time.time():
-        return _page(
-            "This login request has expired. Please start again from your assistant.",
-            status_code=400,
-        )
-    redirect_uri = str(pending[1].redirect_uri)
+        return None
+    return str(pending[1].redirect_uri)
 
+
+async def login_page(request):
     if request.method != "POST":
+        rid = request.query_params.get("rid", "")
+        redirect_uri = _redirect_uri(rid)
+        if redirect_uri is None:
+            return _expired_page()
         return _page(_render_form(rid, redirect_uri))
 
+    form = await request.form()
+    rid = str(form.get("rid") or request.query_params.get("rid", ""))
     email = str(form.get("email", ""))
     password = str(form.get("password", ""))
-
     ip = request.client.host if request.client else "unknown"
+    return await _sign_in_once(rid, email, password, ip)
+
+
+async def _sign_in_once(rid: str, email: str, password: str, ip: str) -> Response:
+    """Give the same answer to a form sent twice, for example by a double click.
+
+    The browser only shows the last answer, but a login request is single use.
+    """
+    key = (rid, email, password)
+    attempt = attempts.get(key)
+    if attempt is None:
+        attempt = asyncio.create_task(_sign_in(rid, email, password, ip))
+        attempts[key] = attempt
+
+        def forget(done: asyncio.Task[Response]) -> None:
+            if done.cancelled() or done.exception() or done.result().status_code != 302:
+                attempts.pop(key, None)  # the user can try again
+            else:  # the second click can arrive just after the end
+                done.get_loop().call_later(KEEP_SUCCESS_SECONDS, attempts.pop, key, None)
+
+        attempt.add_done_callback(forget)
+    # If one request is cancelled, the other one still gets the answer
+    return await asyncio.shield(attempt)
+
+
+async def _sign_in(rid: str, email: str, password: str, ip: str) -> Response:
+    redirect_uri = _redirect_uri(rid)
+    if redirect_uri is None:
+        return _expired_page()
+
     email_key = email.strip().lower()
 
     if email_limiter.is_blocked(email_key) or ip_limiter.is_blocked(ip):
@@ -173,7 +216,10 @@ async def login_page(request):
     email_limiter.reset(email_key)
     ip_limiter.cancel_failure(ip)
 
-    redirect_url = await auth.complete_authorization(rid, (email, password))
+    try:
+        redirect_url = await auth.complete_authorization(rid, (email, password))
+    except ValueError:  # expired, or used by another login, during the check
+        return _expired_page()
 
     # The address contains the authorization code
     return RedirectResponse(

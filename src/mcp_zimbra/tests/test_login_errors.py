@@ -22,6 +22,7 @@ EMAIL, PASSWORD = "user@example.com", "my-mailbox-password"
 def fresh_limiters(monkeypatch):
     monkeypatch.setattr(login_module, "email_limiter", FailureLimiter(5, 900))
     monkeypatch.setattr(login_module, "ip_limiter", FailureLimiter(20, 900))
+    monkeypatch.setattr(login_module, "attempts", {})
 
 
 @pytest.fixture
@@ -82,13 +83,84 @@ def test_attempts_sent_at_the_same_time_are_limited(provider, flow):
         route = Route("/login", login_module.login_page, methods=["GET", "POST"])
         transport = httpx.ASGITransport(Starlette(routes=[route]))
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as web:
-            data = {"rid": rid, "email": EMAIL, "password": PASSWORD}
-            return await asyncio.gather(*[web.post("/login", data=data) for _ in range(20)])
+            # Different passwords: the same form sent again is only checked once
+            forms = [{"rid": rid, "email": EMAIL, "password": str(n)} for n in range(20)]
+            return await asyncio.gather(*[web.post("/login", data=f) for f in forms])
 
     with patch.object(login_module, "verify_credentials", slow_refusal):
         responses = asyncio.run(attack())
     assert len(calls) == 5
     assert [r.status_code for r in responses].count(429) == 15
+
+
+def send_together(forms, delay=0.0):
+    """Send forms to the login page, each one delay seconds after the previous."""
+
+    async def send():
+        route = Route("/login", login_module.login_page, methods=["GET", "POST"])
+        transport = httpx.ASGITransport(Starlette(routes=[route]))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as web:
+
+            async def post(position, form):
+                await asyncio.sleep(position * delay)
+                return await web.post("/login", data=form)
+
+            return await asyncio.gather(*[post(n, f) for n, f in enumerate(forms)])
+
+    return asyncio.run(send())
+
+
+# The second click comes during the check, then just after the end of the login
+@pytest.mark.parametrize(("check_seconds", "delay"), [(0.3, 0.05), (0, 0.3)])
+def test_a_double_click_signs_in_once(provider, flow, check_seconds, delay):
+    _, rid = flow
+    calls = []
+
+    def accept(email, password):
+        calls.append(email)
+        time.sleep(check_seconds)
+        return True
+
+    form = {"rid": rid, "email": EMAIL, "password": PASSWORD}
+    with patch.object(login_module, "verify_credentials", accept):
+        first, second = send_together([form, form], delay)
+    assert first.status_code == second.status_code == 302
+    assert first.headers["location"] == second.headers["location"]
+    assert len(calls) == 1
+    assert len(provider.code_accounts) == 1
+
+
+def test_a_finished_login_is_not_given_with_another_password(provider, flow):
+    _, rid = flow
+    form = {"rid": rid, "email": EMAIL, "password": PASSWORD}
+    with patch.object(login_module, "verify_credentials", return_value=True):
+        first, second = send_together([form, form | {"password": "other"}], 0.3)
+    assert first.status_code == 302
+    assert second.status_code == 400
+    assert "location" not in second.headers
+
+
+def test_a_request_that_expires_during_the_check(provider, flow, web):
+    _, rid = flow
+
+    def accept_too_late(email, password):
+        client, params, _ = provider.pending[rid]
+        provider.pending[rid] = (client, params, 0)
+        return True
+
+    with patch.object(login_module, "verify_credentials", accept_too_late):
+        response = sign_in(web, rid)
+    assert response.status_code == 400
+    assert "expired" in response.text
+
+
+def test_a_refused_password_can_be_sent_again(provider, flow, web):
+    _, rid = flow
+    with patch.object(login_module, "verify_credentials", return_value=False) as check:
+        assert "Invalid" in sign_in(web, rid).text
+        assert "Invalid" in sign_in(web, rid).text
+    assert check.call_count == 2
+    assert login_module.attempts == {}  # no password is kept
 
 
 def test_a_successful_login_is_not_counted(provider, flow, web):
