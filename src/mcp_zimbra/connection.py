@@ -11,7 +11,11 @@ from typing import Any
 
 import imap_tools
 
+from mcp_zimbra import charsets
+
 logger = logging.getLogger(__name__)
+
+charsets.install()
 
 
 def tls_context() -> ssl.SSLContext:
