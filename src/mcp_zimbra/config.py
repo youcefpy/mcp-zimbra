@@ -2,6 +2,8 @@ import os
 
 from dotenv import load_dotenv
 
+from mcp_zimbra.crypto import encrypt
+
 load_dotenv()
 
 
@@ -60,8 +62,18 @@ FOLDER_NAMES = {
 
 
 def check_required() -> None:
-    """Stop at startup, not at the first login, when a mail server is missing."""
-    servers = {"IMAP_HOST": IMAP_HOST, "SMTP_HOST": SMTP_HOST}
-    missing = [name for name, value in servers.items() if not value]
+    """Stop at startup, not at the first login, when a setting is missing."""
+    required = {
+        "IMAP_HOST": IMAP_HOST,
+        "SMTP_HOST": SMTP_HOST,
+        "ENCRYPTION_KEY": os.getenv("ENCRYPTION_KEY"),
+    }
+    missing = [name for name, value in required.items() if not value]
     if missing:
         raise SystemExit(f"Missing configuration: set {' and '.join(missing)}")
+    try:
+        encrypt("check")
+    except ValueError:  # for example the value of .env-example, never replaced
+        raise SystemExit(
+            "Invalid ENCRYPTION_KEY: generate one with the command in the README"
+        ) from None

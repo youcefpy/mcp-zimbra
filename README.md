@@ -72,7 +72,7 @@ DATABASE_PATH=data/mcp.db
 |---|---|
 | `IMAP_HOST` | Required. IMAP server of your provider (SSL/TLS) |
 | `SMTP_HOST`, `SMTP_PORT` | `SMTP_HOST` is required. SMTP server of your provider. The connection uses SSL/TLS from the start, on port 465 by default. |
-| `ENCRYPTION_KEY` | Key used to encrypt mailbox passwords. If it changes, users must sign in again. |
+| `ENCRYPTION_KEY` | Required. Key used to encrypt mailbox passwords. If it changes, users must sign in again. |
 | `BASE_URL` | Public address of the server, without `/mcp` or a trailing slash |
 | `DATABASE_PATH` | SQLite file that keeps the sessions after a restart. Without it, they stay in memory. |
 | `SERVER_HOST` | Optional. Address the server listens on: `127.0.0.1` by default, `0.0.0.0` in the Docker image. |

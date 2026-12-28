@@ -33,6 +33,25 @@ def test_missing_mail_server_stops_the_start(monkeypatch, name):
     run.assert_not_called()
 
 
+@pytest.mark.parametrize("key, message", [
+    (None, "Missing configuration: set ENCRYPTION_KEY"),
+    ("", "Missing configuration: set ENCRYPTION_KEY"),
+    ("generate-a-fernet-key", "Invalid ENCRYPTION_KEY"),  # value of .env-example
+])
+def test_unusable_encryption_key_stops_the_start(monkeypatch, key, message):
+    monkeypatch.setattr(config, "IMAP_HOST", "imap.example.com")
+    monkeypatch.setattr(config, "SMTP_HOST", "smtp.example.com")
+    monkeypatch.delenv("DATABASE_PATH", raising=False)  # sessions stay in memory
+    monkeypatch.delenv("ENCRYPTION_KEY")
+    if key is not None:
+        monkeypatch.setenv("ENCRYPTION_KEY", key)
+    with patch.object(server.mcp, "run") as run, pytest.raises(SystemExit) as stop:
+        server.main()
+    assert message in str(stop.value)
+    assert not key or key not in str(stop.value)
+    run.assert_not_called()
+
+
 @pytest.mark.parametrize("trusted, seen", [
     (None, "172.17.0.1"),  # by default, everybody behind Docker looks the same
     ("172.17.0.1", "203.0.113.7"),
