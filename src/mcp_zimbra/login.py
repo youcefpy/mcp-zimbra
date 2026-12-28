@@ -1,5 +1,7 @@
 # import asyncio
 import html
+import logging
+import ssl
 import time
 from imaplib import IMAP4
 
@@ -16,6 +18,7 @@ from mcp_zimbra.ratelimit import FailureLimiter
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
 
 email_limiter = FailureLimiter(max_failures=5, window_seconds=15 * 60)
 ip_limiter = FailureLimiter(max_failures=20, window_seconds=15 * 60)
@@ -153,7 +156,10 @@ async def login_page(request):
     ip_limiter.record_failure(ip)
     try:
         valid = await run_in_threadpool(verify_credentials, email, password)
-    except (MailboxLoginError, IMAP4.error, OSError):
+    except (MailboxLoginError, IMAP4.error, OSError) as error:
+        if isinstance(error, ssl.SSLCertVerificationError):
+            # Not a simple outage: the owner of the server has to know
+            logger.error("Certificate of the mail server refused: %s", error)
         email_limiter.cancel_failure(email_key)
         ip_limiter.cancel_failure(ip)
         return _page(

@@ -2,10 +2,9 @@ import asyncio
 from email.message import EmailMessage
 from email.utils import make_msgid
 
-from imap_tools import MailBox
-
 from mcp_zimbra.common import EMAIL_PATTERN, _find_folder, _get_credentials
 from mcp_zimbra.config import IMAP_HOST
+from mcp_zimbra.connection import MailBox
 
 DRAFT_FLAG = "\\Draft"
 

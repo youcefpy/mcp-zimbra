@@ -10,7 +10,7 @@ from email.utils import formatdate, make_msgid
 from typing import Any
 
 from fastmcp import Context
-from imap_tools import AND, H, MailBox
+from imap_tools import AND, H
 from mcp.types import InputRequiredResult
 
 from mcp_zimbra.common import (
@@ -23,6 +23,7 @@ from mcp_zimbra.common import (
     _search,
 )
 from mcp_zimbra.config import IMAP_HOST, MAX_SHOWN, SEND
+from mcp_zimbra.connection import MailBox
 from mcp_zimbra.tools import send_emails
 from mcp_zimbra.tools.read_emails import _html_to_text
 

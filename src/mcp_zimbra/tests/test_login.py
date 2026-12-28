@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from imap_tools import MailBox, MailboxLoginError
+from imap_tools import MailboxLoginError
 from mcp.server.auth.provider import AuthorizationParams
 from mcp.shared.auth import OAuthClientInformationFull
 from starlette.applications import Starlette
@@ -15,6 +15,7 @@ from mcp_zimbra import auth as auth_module
 from mcp_zimbra import login as login_module
 from mcp_zimbra.auth import ZimbraAuth
 from mcp_zimbra.config import IMAP_HOST
+from mcp_zimbra.connection import MailBox
 from mcp_zimbra.crypto import decrypt
 from mcp_zimbra.ratelimit import FailureLimiter
 from mcp_zimbra.tests.account import ACCOUNT

@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 from fastmcp.server.auth.providers.in_memory import InMemoryOAuthProvider
 from fastmcp.server.dependencies import get_http_request
-from imap_tools import MailBox, MailboxLoginError
+from imap_tools import MailboxLoginError
 from mcp.server.auth.provider import AuthorizationCode, RefreshToken, RegistrationError
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull
@@ -21,6 +21,7 @@ from mcp_zimbra.config import (
     MAX_REGISTRATIONS,
     REQUEST_TTL_SECONDS,
 )
+from mcp_zimbra.connection import MailBox
 from mcp_zimbra.crypto import decrypt, encrypt
 from mcp_zimbra.ratelimit import FailureLimiter
 

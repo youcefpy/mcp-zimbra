@@ -3,7 +3,7 @@ from datetime import date
 from fastmcp import Context
 from mcp.types import InputRequiredResult
 
-from mcp_zimbra.common import MailBox, _delete, _filters, _get_credentials
+from mcp_zimbra.common import _delete, _filters
 
 
 async def delete_emails(

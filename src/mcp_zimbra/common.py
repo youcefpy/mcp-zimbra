@@ -13,7 +13,7 @@ from typing import Any
 from fastmcp import Context
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.elicitation import AcceptedElicitation
-from imap_tools import AND, MailBox, MailboxLoginError
+from imap_tools import AND, MailboxLoginError
 from mcp.types import ElicitRequest, ElicitRequestFormParams, InputRequiredResult
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 from mcp_types import ElicitResult
@@ -30,6 +30,7 @@ from mcp_zimbra.config import (
     MAX_SHOWN,
     PREVIEW_CHARS,
 )
+from mcp_zimbra.connection import MailBox
 
 logger = logging.getLogger(__name__)
 auth = ZimbraAuth()

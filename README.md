@@ -174,6 +174,7 @@ You can now ask: "Show me my last 5 emails."
 | The connector cannot connect | The server and the tunnel are running, `BASE_URL` matches the current tunnel address, and the connector URL ends with `/mcp` |
 | You have to sign in again after a restart | Set `DATABASE_PATH`, and keep the same `ENCRYPTION_KEY` |
 | `Redirect URI not allowed` | Add the complete callback URL of the assistant to `ALLOWED_REDIRECT_URIS`, then restart the server |
+| `Mail server unreachable`, and `Certificate of the mail server refused` in the logs | `IMAP_HOST` and `SMTP_HOST` must be the names written in the certificate of your provider. For your own certificate authority, set `SSL_CERT_FILE` to its PEM file. |
 | A new tool does not appear | Restart the server, reconnect the connector and start a new conversation |
 
 ## Security
@@ -183,6 +184,7 @@ You can now ask: "Show me my last 5 emails."
 - Failed logins, sent emails and registrations of assistants are rate limited.
 - Removing the connector from an assistant may not tell this server. Ask the assistant to sign out first: this deletes your saved password. Otherwise it is deleted after 30 days without use.
 - If your mailbox refuses the saved password, for example after you changed it, the session is closed and you have to sign in again.
+- The certificates of the IMAP and SMTP servers are always verified, so that nobody on the network can take their place.
 - Only known OAuth redirect URIs are accepted.
 - Emails can contain text written to manipulate an assistant. Read each confirmation before you accept it.
 

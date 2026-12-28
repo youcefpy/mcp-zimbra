@@ -2,10 +2,11 @@ from collections import Counter
 from html.parser import HTMLParser
 from typing import Any
 
-from imap_tools import AND, MailBox, MailMessage
+from imap_tools import AND, MailMessage
 
 from mcp_zimbra.common import _get_credentials
 from mcp_zimbra.config import IMAP_HOST, MAX_BODY_CHARS, MAX_DOWNLOAD_BYTES
+from mcp_zimbra.connection import MailBox
 
 
 def _without_comments(style: str) -> str:

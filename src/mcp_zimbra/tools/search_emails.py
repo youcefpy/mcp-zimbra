@@ -1,9 +1,10 @@
 from datetime import date
 
-from imap_tools import AND, MailBox
+from imap_tools import AND
 
 from mcp_zimbra.common import _filters, _get_credentials
 from mcp_zimbra.config import IMAP_HOST, MAX_LIMIT
+from mcp_zimbra.connection import MailBox
 
 
 def search_emails(

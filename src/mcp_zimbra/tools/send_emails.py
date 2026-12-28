@@ -7,7 +7,6 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 
 from fastmcp import Context
-from imap_tools import MailBox
 from mcp.types import InputRequiredResult
 
 from mcp_zimbra.common import (
@@ -18,6 +17,7 @@ from mcp_zimbra.common import (
     _preview,
 )
 from mcp_zimbra.config import IMAP_HOST, SEND, SMTP_HOST, SMTP_PORT
+from mcp_zimbra.connection import MailBox, tls_context
 from mcp_zimbra.ratelimit import SendLimiter
 
 logger = logging.getLogger(__name__)
@@ -33,7 +33,9 @@ def _save_to_sent(email_address: str, password: str, message: EmailMessage) -> N
 def _send(email_address: str, password: str, message: EmailMessage) -> None:
     sent = False
     try:
-        with smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, timeout=15) as server:
+        with smtplib.SMTP_SSL(
+            SMTP_HOST, SMTP_PORT, timeout=15, context=tls_context()
+        ) as server:
             server.login(email_address, password)
             # The account is the envelope sender, even when From shows an alias
             server.send_message(message, from_addr=email_address)
