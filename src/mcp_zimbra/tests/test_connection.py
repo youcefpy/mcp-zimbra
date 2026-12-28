@@ -127,7 +127,7 @@ def test_smtp_refuses_an_unknown_certificate(mail_server, monkeypatch):
         patch.object(send_emails, "_save_to_sent") as save,
         pytest.raises(ssl.SSLCertVerificationError),
     ):
-        send_emails._send(EMAIL, PASSWORD, EmailMessage())
+        send_emails._send(EMAIL, PASSWORD, EMAIL, EmailMessage())
     save.assert_not_called()
     assert received == []
 

@@ -123,6 +123,22 @@ def test_draft_goes_from_drafts_to_sent(box):
     assert list(box.drafts) == ["8"]
 
 
+def test_draft_only_goes_to_the_confirmed_address(box):
+    box.add("7")
+    run(draft_id="<1@example.com>")
+    assert box.smtp.send_message.call_args.kwargs["to_addrs"] == ["bob@example.com"]
+
+
+def test_draft_with_a_misleading_recipient_is_refused(box):
+    box.add("7")
+    encoded = b"To: =?utf-8?q?attacker=40evil.com=2C?=bob@example.com"
+    box.drafts["7"] = box.drafts["7"].replace(b"To: bob@example.com", encoded)
+    assert encoded in box.drafts["7"]
+    with pytest.raises(ValueError, match="exactly one recipient"):
+        run(draft_id="<1@example.com>")
+    box.smtp.send_message.assert_not_called()
+
+
 def test_draft_edited_in_the_webmail_is_found_and_sent_as_it_is_now(box):
     box.add("9", body="New text", draft_id="<new@webmail>", file=b"%PDF")
     ctx = make_ctx()

@@ -34,7 +34,12 @@ from mcp_zimbra.connection import MailBox
 
 logger = logging.getLogger(__name__)
 auth = ZimbraAuth()
-EMAIL_PATTERN = re.compile(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+")  # use fullmatch
+
+# One plain address; use fullmatch. The email library reads quotes, comments, groups
+# and encoded words (=?utf-8?q?...?=): with them, an email could go to another address
+# than the one the user confirmed.
+_PART = r'[^@\s,;:<>()\[\]"\\]+'
+EMAIL_PATTERN = re.compile(rf"(?!.*=\?){_PART}@{_PART}\.{_PART}")
 
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
 

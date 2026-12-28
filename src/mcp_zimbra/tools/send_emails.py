@@ -30,7 +30,7 @@ def _save_to_sent(email_address: str, password: str, message: EmailMessage) -> N
         mailbox.append(message.as_bytes(), folder=folder, flag_set=["\\Seen"])
 
 
-def _send(email_address: str, password: str, message: EmailMessage) -> None:
+def _send(email_address: str, password: str, to: str, message: EmailMessage) -> None:
     sent = False
     try:
         with smtplib.SMTP_SSL(
@@ -38,7 +38,8 @@ def _send(email_address: str, password: str, message: EmailMessage) -> None:
         ) as server:
             server.login(email_address, password)
             # The account is the envelope sender, even when From shows an alias
-            server.send_message(message, from_addr=email_address)
+            # Only the confirmed recipient, whatever the headers of the message say
+            server.send_message(message, from_addr=email_address, to_addrs=[to])
             sent = True
     except OSError:  # includes all the errors of smtplib
         # The email is gone: an error on closing must not look like a failed
@@ -59,14 +60,14 @@ def _check_limit(email_address: str) -> None:
 
 
 async def _send_within_limit(
-    email_address: str, password: str, message: EmailMessage
+    email_address: str, password: str, to: str, message: EmailMessage
 ) -> None:
     """Send, and count the email before: otherwise, emails confirmed at the same
     time would all pass before the first one is counted."""
     _check_limit(email_address)
     send_limiter.record_send(email_address.lower())
     try:
-        await asyncio.to_thread(_send, email_address, password, message)
+        await asyncio.to_thread(_send, email_address, password, to, message)
     except Exception:
         send_limiter.cancel_send(email_address.lower())
         raise
@@ -111,5 +112,5 @@ async def send_email(
     message["Date"] = formatdate(localtime=True)
     message["Message-ID"] = make_msgid(domain=email_address.rpartition("@")[2])
     message.set_content(body)  # the body stays plain text
-    await _send_within_limit(email_address, password, message)
+    await _send_within_limit(email_address, password, to, message)
     return {"status": "sent", "to": to, "subject": subject}

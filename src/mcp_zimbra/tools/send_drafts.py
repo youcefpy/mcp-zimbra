@@ -170,7 +170,9 @@ async def send_draft(
         return {"status": "cancelled"}
 
     message = _prepare(raw, email_address, sender)
-    await send_emails._send_within_limit(email_address, password, message)
+    await send_emails._send_within_limit(
+        email_address, password, draft.to[0], message
+    )
 
     # The email is gone: an error here must not look like a failed sending
     draft_removed = True

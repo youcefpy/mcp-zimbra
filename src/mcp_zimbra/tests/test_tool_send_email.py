@@ -18,7 +18,20 @@ from mcp_zimbra.crypto import encrypt
 from mcp_zimbra.login import auth
 from mcp_zimbra.ratelimit import SendLimiter
 from mcp_zimbra.tests.account import ACCOUNT
-from mcp_zimbra.tools import send_emails
+from mcp_zimbra.tools import create_drafts, send_emails
+
+# The email library would send to another address than the one shown to the user
+MISLEADING = [
+    "=?utf-8?q?attacker=40evil.com=2C?=bob@example.com",
+    "=?utf-8?q?attacker=40evil.com?=@example.com",
+    "bob=?utf-8?b?QGV2aWwuY29tLA==?=@example.com",
+    "bob@=?utf-8?q?evil.com?=.example.com",
+    "group:attacker@evil.com",
+    '"attacker@evil.com',
+    "bob(comment)@example.com",
+    "bob\\@example.com",
+    "bob@[evil.com]",
+]
 
 
 def run(ctx, to="bob@example.com", subject="Hello", body="Hi Bob"):
@@ -74,6 +87,29 @@ def test_sends_after_the_user_accepts(smtp):
     smtp.server.login.assert_called_once_with(*ACCOUNT)
     smtp.server.send_message.assert_called_once()
     assert result["status"] == "sent"
+
+
+@pytest.mark.parametrize("to", MISLEADING)
+def test_misleading_recipient_is_refused(smtp, to):
+    ctx = make_ctx()
+    with pytest.raises(ValueError, match="exactly one email address"):
+        run(ctx, to=to)
+    ctx.elicit.assert_not_called()
+    smtp.server.send_message.assert_not_called()
+    with pytest.raises(ValueError, match="exactly one email address"):
+        asyncio.run(create_drafts.create_draft(to, "Hello", "Hi Bob"))
+
+
+@pytest.mark.parametrize(
+    "to", ["bob@example.com", "bob.o'neil+news=1@mail.example.co.uk", "b_o-b@ex-ample.com"]
+)
+def test_the_email_only_goes_to_the_confirmed_address(smtp, to):
+    ctx = make_ctx()
+    run(ctx, to=to)
+    assert f"To: {to}\n" in ctx.elicit.call_args.args[0]
+    call = smtp.server.send_message.call_args
+    assert call.kwargs["to_addrs"] == [to]
+    assert [address.addr_spec for address in call.args[0]["To"].addresses] == [to]
 
 
 def test_message_content(smtp):
