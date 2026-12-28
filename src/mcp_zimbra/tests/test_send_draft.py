@@ -1,5 +1,7 @@
 import asyncio
+import email
 import re
+import smtplib
 from email.headerregistry import Address
 from email.message import EmailMessage
 from types import SimpleNamespace
@@ -121,6 +123,26 @@ def test_draft_goes_from_drafts_to_sent(box):
     assert [folder for folder, _ in box.sent] == ["Envoyés"]
     assert box.trash == [("Corbeille", "7")]  # the other draft is not touched
     assert list(box.drafts) == ["8"]
+
+
+def test_reply_stays_in_its_conversation(box):
+    """Outlook uses ids that are longer than a line of 78 characters."""
+    first = f"<{'A' * 60}@first.prod.outlook.com>"
+    last = f"<{'B' * 60}@last.prod.outlook.com>"
+    box.add("7")
+    headers = f"In-Reply-To: {last}\r\nReferences: {first}\r\n {last}\r\n"
+    box.drafts["7"] = headers.encode() + box.drafts["7"]
+    run(draft_id="<1@example.com>")
+
+    message = box.smtp.send_message.call_args.args[0]
+    with smtplib.SMTP() as smtp, patch.object(smtp, "sendmail") as sendmail, \
+         patch.object(smtp, "ehlo_or_helo_if_needed"):
+        smtp.send_message(message)  # the real one writes the headers again
+    [(_, copy)] = box.sent
+    for raw in (sendmail.call_args.args[2], copy):
+        sent = email.message_from_bytes(raw)
+        assert sent["In-Reply-To"].strip() == last
+        assert sent["References"].split() == [first, last]
 
 
 def test_draft_only_goes_to_the_confirmed_address(box):

@@ -29,6 +29,10 @@ from mcp_zimbra.tools.read_emails import _html_to_text
 
 logger = logging.getLogger(__name__)
 
+# By default, Python encodes the long message ids of In-Reply-To and References again:
+# mail apps cannot read them, so a reply would leave its conversation
+KEEP_HEADERS = email.policy.default.clone(refold_source="none")
+
 
 def _message_id(message: Any) -> str:
     return "".join(message.headers.get("message-id", ())).strip()
@@ -119,7 +123,7 @@ def _question(draft: Any, sender: Address) -> str:
 
 def _prepare(raw: bytes, email_address: str, sender: Address) -> EmailMessage:
     """Keep the draft as it is, but give it the headers of a sent email."""
-    message = email.message_from_bytes(s=raw, policy=email.policy.default)
+    message = email.message_from_bytes(s=raw, policy=KEEP_HEADERS)
     for name in set(message.keys()):
         if name.lower().startswith("resent-"):  # smtplib would send to these instead
             del message[name]
