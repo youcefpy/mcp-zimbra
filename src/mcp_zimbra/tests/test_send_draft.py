@@ -16,9 +16,9 @@ from mcp_zimbra.tools import send_drafts, send_emails
 
 ME = "me@example.com"
 FOLDERS = [
-    SimpleNamespace(name="Brouillons", flags=("\\Drafts",)),
-    SimpleNamespace(name="Envoyés", flags=("\\Sent",)),
-    SimpleNamespace(name="Corbeille", flags=("\\Trash",)),
+    SimpleNamespace(name="Brouillons", delim="/", flags=("\\Drafts",)),
+    SimpleNamespace(name="Envoyés", delim="/", flags=("\\Sent",)),
+    SimpleNamespace(name="Corbeille", delim="/", flags=("\\Trash",)),
 ]
 
 

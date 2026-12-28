@@ -44,7 +44,7 @@ def answer(choice="Send", action="accept"):
 
 
 def folder(name, *flags):
-    return SimpleNamespace(name=name, flags=flags)
+    return SimpleNamespace(name=name, delim="/", flags=flags)
 
 
 @pytest.fixture

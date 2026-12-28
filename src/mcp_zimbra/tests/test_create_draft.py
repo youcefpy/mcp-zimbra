@@ -12,8 +12,8 @@ from mcp_zimbra.tests.account import ACCOUNT
 from mcp_zimbra.tools import create_drafts
 
 FOLDERS = [
-    SimpleNamespace(name="INBOX", flags=("\\HasNoChildren",)),
-    SimpleNamespace(name="Brouillons", flags=("\\HasNoChildren", "\\Drafts")),
+    SimpleNamespace(name="INBOX", delim="/", flags=("\\HasNoChildren",)),
+    SimpleNamespace(name="Brouillons", delim="/", flags=("\\HasNoChildren", "\\Drafts")),
 ]
 
 
@@ -107,7 +107,7 @@ def test_draft_id_is_the_message_id(mailbox):
 def test_folder_names_come_from_the_configuration(mailbox, monkeypatch):
     monkeypatch.setitem(common.FOLDER_NAMES, "\\Drafts", ("entw\u00fcrfe",))
     mailbox.box.folder.list.return_value = [
-        FOLDERS[0], SimpleNamespace(name="Entw\u00fcrfe", flags=())
+        FOLDERS[0], SimpleNamespace(name="Entw\u00fcrfe", delim="/", flags=())
     ]
     create_draft("bob@example.com", "Hello", "Hi Bob")
     assert mailbox.box.append.call_args.kwargs["folder"] == "Entw\u00fcrfe"

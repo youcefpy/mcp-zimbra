@@ -2,6 +2,7 @@ import logging
 
 from fastmcp import FastMCP
 
+from mcp_zimbra.common import with_clear_login_errors
 from mcp_zimbra.config import LOOPBACK_HOSTS, SERVER_HOST, check_required
 from mcp_zimbra.login import auth, login_page
 from mcp_zimbra.tools import (
@@ -14,6 +15,7 @@ from mcp_zimbra.tools import (
     search_emails,
     send_drafts,
     send_emails,
+    sign_out,
 )
 
 logging.basicConfig(
@@ -26,15 +28,16 @@ mcp = FastMCP("Zimbra", auth=auth)
 mcp.custom_route("/login", methods=["GET", "POST"])(login_page)
 
 
-mcp.tool(name="search_emails",annotations={"readOnlyHint": True},)(search_emails.search_emails)
-mcp.tool(name="read_email",annotations={"readOnlyHint":True})(read_emails.read_email)
-mcp.tool(name="create_draft")(create_drafts.create_draft)
-mcp.tool(name="send_email")(send_emails.send_email)
-mcp.tool(name="send_draft")(send_drafts.send_draft)
-mcp.tool(name="delete_drafts")(delete_drafts.delete_drafts)
-mcp.tool(name="delete_spams")(delete_spams.delete_spams)
-mcp.tool(name="delete_emails")(delete_emails.delete_emails)
-mcp.tool(name="delete_trash")(delete_trash.delete_trash)
+mcp.tool(name="search_emails",annotations={"readOnlyHint": True},)(with_clear_login_errors(search_emails.search_emails))
+mcp.tool(name="read_email",annotations={"readOnlyHint":True})(with_clear_login_errors(read_emails.read_email))
+mcp.tool(name="create_draft")(with_clear_login_errors(create_drafts.create_draft))
+mcp.tool(name="send_email")(with_clear_login_errors(send_emails.send_email))
+mcp.tool(name="send_draft")(with_clear_login_errors(send_drafts.send_draft))
+mcp.tool(name="delete_drafts")(with_clear_login_errors(delete_drafts.delete_drafts))
+mcp.tool(name="delete_spams")(with_clear_login_errors(delete_spams.delete_spams))
+mcp.tool(name="delete_emails")(with_clear_login_errors(delete_emails.delete_emails))
+mcp.tool(name="delete_trash")(with_clear_login_errors(delete_trash.delete_trash))
+mcp.tool(name="sign_out")(sign_out.sign_out)
 
 # mcp.tool(name="list_emails",annotations={"readOnlyHint":True})(list_emails.list_emails)
 

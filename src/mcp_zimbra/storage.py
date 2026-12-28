@@ -170,6 +170,7 @@ def persist(provider: Any, path: str, clock: Callable[[], float] = time.time) ->
     provider.clients = SqliteDict(
         database, "clients", _dump_model, OAuthClientInformationFull.model_validate
     )
+    provider.unused_clients = SqliteDict(database, "unused_clients", _same, _same)
     provider.accounts = table("accounts", list, tuple)
     provider.access_tokens = table(
         "access_tokens", _dump_model, AccessToken.model_validate

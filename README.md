@@ -29,6 +29,7 @@ You sign in with your own mailbox on a login page served by this server, so your
 | `delete_drafts` | Moves drafts to the Trash. Without a filter, targets all drafts. | `recipient`, `subject`, `on` | **Yes** |
 | `delete_spams` | Moves spam to the Trash. Without a filter, targets the whole spam folder. | `sender`, `text`, `on` | **Yes** |
 | `delete_trash` | **Permanently** deletes everything in the Trash. This cannot be undone. | None | **Yes** |
+| `sign_out` | Closes the session and deletes the saved password from the server. No email is deleted. | None | No |
 
 Dates (`since`, `on`) use the `YYYY-MM-DD` format. `delete_emails`, `delete_drafts` and `delete_spams` handle up to 50 messages per call.
 
@@ -101,7 +102,7 @@ The server does not run as root. `--user` makes it use your own account, so that
 
 #### Behind a proxy with Docker
 
-Failed logins are limited per IP address. In a container, a proxy or tunnel running on the host is seen with the address of the Docker gateway, so all visitors would share one limit: 20 failed logins by anyone would block everyone for 15 minutes. Find the gateway address:
+Failed logins and registrations of assistants are limited per IP address. In a container, a proxy or tunnel running on the host is seen with the address of the Docker gateway, so all visitors would share one limit: 20 failed logins by anyone would block everyone for 15 minutes. Find the gateway address:
 
 ```bash
 docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}'
@@ -168,7 +169,9 @@ You can now ask: "Show me my last 5 emails."
 
 - Mailbox passwords and tokens are encrypted before they are stored. A session that is unused for 30 days is deleted.
 - Whoever runs the server holds the encryption key. Only sign in to a server you trust.
-- Failed logins and sent emails are rate limited.
+- Failed logins, sent emails and registrations of assistants are rate limited.
+- Removing the connector from an assistant may not tell this server. Ask the assistant to sign out first: this deletes your saved password. Otherwise it is deleted after 30 days without use.
+- If your mailbox refuses the saved password, for example after you changed it, the session is closed and you have to sign in again.
 - Only known OAuth redirect URIs are accepted.
 - Emails can contain text written to manipulate an assistant. Read each confirmation before you accept it.
 

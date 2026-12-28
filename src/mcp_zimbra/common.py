@@ -1,14 +1,19 @@
 import asyncio
+import functools
 import hashlib
+import inspect
 import logging
 import re
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from itertools import islice
+from smtplib import SMTPAuthenticationError
 from typing import Any
 
 from fastmcp import Context
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.elicitation import AcceptedElicitation
-from imap_tools import AND, MailBox
+from imap_tools import AND, MailBox, MailboxLoginError
 from mcp.types import ElicitRequest, ElicitRequestFormParams, InputRequiredResult
 from mcp.types.version import MODERN_PROTOCOL_VERSIONS
 from mcp_types import ElicitResult
@@ -58,15 +63,88 @@ def _get_credentials() -> tuple[str, str]:
 
 
 
+def _close_session() -> None:
+    """Forget the password and the tokens of the current session."""
+    token = get_access_token()
+    if token is not None:
+        auth.close_session(token.token)
+
+
+# Refusals that say nothing about the password (RFC 5530)
+TEMPORARY_REFUSALS = re.compile(
+    r"UNAVAILABLE|INUSE|LIMIT|SERVERBUG|CONTACTADMIN|TEMPORAR|TOO MANY", re.IGNORECASE
+)
+
+
+@contextmanager
+def _clear_login_errors() -> Iterator[None]:
+    try:
+        yield
+    except MailboxLoginError as error:
+        if TEMPORARY_REFUSALS.search(str(error)):
+            raise RuntimeError(
+                "The mail server refuses logins for now; try again later"
+            ) from error
+        # Trying again with the same password could lock the mailbox. Without a
+        # session, the assistant has to show the login page again.
+        _close_session()
+        raise PermissionError(
+            "The mailbox refused the saved password, so this session was closed. "
+            "Ask the user to reconnect this connector and sign in again"
+        ) from error
+    except SMTPAuthenticationError as error:
+        raise PermissionError(
+            "The mail server refused the login, so nothing was sent. If the mailbox "
+            "password changed, ask the user to reconnect this connector"
+        ) from error
+
+
+def with_clear_login_errors(tool: Callable[..., Any]) -> Callable[..., Any]:
+    """Wrap a tool, to handle a password that the mail server refuses."""
+    if inspect.iscoroutinefunction(tool):
+
+        @functools.wraps(tool)
+        async def async_tool(*args: Any, **kwargs: Any) -> Any:
+            with _clear_login_errors():
+                return await tool(*args, **kwargs)
+
+        return async_tool
+
+    @functools.wraps(tool)
+    def sync_tool(*args: Any, **kwargs: Any) -> Any:
+        with _clear_login_errors():
+            return tool(*args, **kwargs)
+
+    return sync_tool
+
+
 def _find_folder(mailbox: Any, flag: str) -> str:
     folders = list(mailbox.folder.list())
     for folder in folders:
         if flag in folder.flags:
             return folder.name
+
+    # Otherwise guess from the usual names, from the most to the least certain:
+    # "Trash", then "INBOX.Trash", then "Mail/Trash"
+    usual_names = {name.lower() for name in FOLDER_NAMES[flag]}
+    top, inbox, nested = [], [], []
     for folder in folders:
-        if folder.name.lower() in FOLDER_NAMES[flag]:
-            return folder.name
+        parts = folder.name.split(folder.delim) if folder.delim else [folder.name]
+        if parts[-1].lower() not in usual_names:
+            continue
+        if len(parts) == 1:
+            top.append(folder.name)
+        elif len(parts) == 2 and parts[0].upper() == "INBOX":
+            inbox.append(folder.name)
+        else:
+            nested.append(folder.name)
+    if top or inbox:
+        return (top or inbox)[0]
     name = flag.removeprefix("\\")
+    if len(nested) > 1:  # a wrong guess could delete the user's own folder
+        raise RuntimeError(f"Several folders could be {name}: {', '.join(nested)}")
+    if nested:
+        return nested[0]
     raise RuntimeError(f"{name} folder not found on this mailbox")
  
  
@@ -201,13 +279,16 @@ def _filters(**values: Any) -> dict[str, Any]:
 
 
 
-def _list_trash(email_address: str, password: str) -> tuple[list[str], list[Any]]:
-    """Return the uids of the whole Trash, and the newest messages to show."""
+def _list_trash(
+    email_address: str, password: str
+) -> tuple[str, list[str], list[Any]]:
+    """Return the Trash folder, all its uids, and the newest messages to show."""
     with MailBox(IMAP_HOST, timeout=30).login(email_address, password) as mailbox:
-        mailbox.folder.set(_find_folder(mailbox, "\\Trash"))
+        folder = _find_folder(mailbox, "\\Trash")
+        mailbox.folder.set(folder)
         uids = mailbox.uids("ALL")
         if not uids:
-            return [], []
+            return folder, [], []
         shown = list(
             mailbox.fetch(
                 AND(uid=uids[-MAX_SHOWN:]),
@@ -216,18 +297,20 @@ def _list_trash(email_address: str, password: str) -> tuple[list[str], list[Any]
                 headers_only=True,
             )
         )
-    return uids, shown
+    return folder, uids, shown
 
 
-def _delete_forever(email_address: str, password: str, uids: list[str]) -> None:
+def _delete_forever(
+    email_address: str, password: str, folder: str, uids: list[str]
+) -> None:
     with MailBox(IMAP_HOST, timeout=30).login(email_address, password) as mailbox:
-        mailbox.folder.set(_find_folder(mailbox, "\\Trash"))
+        mailbox.folder.set(folder)
         mailbox.delete(uids, chunks=CHUNK)
 
 
-def _question(total: int, shown: list[Any]) -> str:
+def _question(folder: str, total: int, shown: list[Any]) -> str:
     lines: list[str] = [
-        f"PERMANENTLY delete the {total} message(s) in the Trash?",
+        f"PERMANENTLY delete the {total} message(s) in the Trash ({folder})?",
         "This cannot be undone.",
     ]
     for message in shown:

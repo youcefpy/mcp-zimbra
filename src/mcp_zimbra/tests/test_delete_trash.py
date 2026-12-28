@@ -28,8 +28,8 @@ def box(monkeypatch):
     mailbox_class = MagicMock()
     box = mailbox_class.return_value.login.return_value.__enter__.return_value
     box.folder.list.return_value = [
-        SimpleNamespace(name="INBOX", flags=()),
-        SimpleNamespace(name="Corbeille", flags=("\\Trash",)),
+        SimpleNamespace(name="INBOX", delim="/", flags=()),
+        SimpleNamespace(name="Corbeille", delim="/", flags=("\\Trash",)),
     ]
     box.uids.return_value = ["1", "2"]
     box.fetch.return_value = [message("2"), message("1")]

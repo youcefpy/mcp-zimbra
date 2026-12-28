@@ -5,9 +5,10 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from fastmcp.server.auth.providers.in_memory import InMemoryOAuthProvider
+from fastmcp.server.dependencies import get_http_request
 from imap_tools import MailBox, MailboxLoginError
 from mcp.server.auth.provider import AuthorizationCode, RefreshToken, RegistrationError
-from mcp.server.auth.settings import ClientRegistrationOptions
+from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull
 from pydantic import AnyHttpUrl
 
@@ -19,6 +20,21 @@ from mcp_zimbra.config import (
     REQUEST_TTL_SECONDS,
 )
 from mcp_zimbra.crypto import decrypt, encrypt
+from mcp_zimbra.ratelimit import FailureLimiter
+
+# An assistant that nobody signed in with for this long is forgotten
+UNUSED_CLIENT_MAX_AGE = 7 * 24 * 3600
+
+registration_limiter = FailureLimiter(max_failures=20, window_seconds=3600)
+
+
+def _client_address() -> str | None:
+    """Return the address of the current HTTP request, if there is one."""
+    try:
+        request = get_http_request()
+    except RuntimeError:
+        return None
+    return request.client.host if request.client else "unknown"
 
 
 def _extra_allowed_uris() -> set[str]:
@@ -41,11 +57,14 @@ class ZimbraAuth(InMemoryOAuthProvider):
         super().__init__(
             base_url=base_url,
             client_registration_options=ClientRegistrationOptions(enabled=True),
+            revocation_options=RevocationOptions(enabled=True),
         )
         self.pending:dict[str,Any] = {}   # rid -> (client, params, expires_at)
         self.accounts:dict[str,tuple[str,str]] = {} # token -> (email, password)
         # code -> (email, password): in memory only, codes last a few minutes
         self.code_accounts:dict[str,tuple[str,str]] = {}
+        # client_id -> registration time, until somebody signs in with it
+        self.unused_clients:dict[str,float] = {}
 
     def get_credentials(self, token: str) -> tuple[str, str]:
         """Return (email, plain password) for a token, or raise PermissionError."""
@@ -62,7 +81,25 @@ class ZimbraAuth(InMemoryOAuthProvider):
                 error="invalid_redirect_uri",
                 error_description="Redirect URI not allowed",
             )
+        # Anyone can register, without a password: do not let them fill the storage
+        address = _client_address()
+        if address is not None:
+            if registration_limiter.is_blocked(address):
+                raise RegistrationError(
+                    error="invalid_client_metadata",
+                    error_description="Too many registrations. Try again later.",
+                )
+            registration_limiter.record_failure(address)
+        self._drop_unused_clients()
         await super().register_client(client_info)
+        self.unused_clients[client_info.client_id] = time.time()
+
+    def _drop_unused_clients(self) -> None:
+        oldest = time.time() - UNUSED_CLIENT_MAX_AGE
+        for client_id, registered_at in list(self.unused_clients.items()):
+            if registered_at < oldest:
+                self.clients.pop(client_id, None)
+                self.unused_clients.pop(client_id, None)
 
     async def authorize(self, client, params):
         """Store the authorization request and return the login page URL."""
@@ -96,6 +133,7 @@ class ZimbraAuth(InMemoryOAuthProvider):
         # The parent class creates the code, stores the PKCE challenge,
         # and builds the redirect URL (with `code` and `state`)
         redirect_url = await super().authorize(client, params)
+        self.unused_clients.pop(client.client_id, None)  # used: keep it
 
         code = parse_qs(urlparse(redirect_url).query)["code"][0]
         # encrypt password before send store it to account
@@ -163,9 +201,20 @@ class ZimbraAuth(InMemoryOAuthProvider):
         """Revoke a token and delete the whole session's stored credentials."""
         stored = self.accounts.get(token.token)
         await super().revoke_token(token)
+        self._forget_account(stored)
+
+    def close_session(self, access_token: str) -> None:
+        """Same as revoke_token, for the tools: they only know the access token."""
+        stored = self.accounts.get(access_token)
+        self._revoke_internal(access_token_str=access_token)
+        self._forget_account(stored)
+
+    def _forget_account(self, stored: tuple[str, str] | None) -> None:
+        # The encrypted password is different for each login, so this only
+        # matches the tokens of one session
         if stored is not None:
-            for key in [k for k, v in self.accounts.items() if v == stored]:
-                del self.accounts[key]
+            for key in [k for k, v in list(self.accounts.items()) if v == stored]:
+                self.accounts.pop(key, None)
 
     async def load_access_token(self, token: str):
         """Return the token if it is valid, but keep the session if it expired."""
