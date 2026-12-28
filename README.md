@@ -101,6 +101,28 @@ docker run --user "$(id -u):$(id -g)" -p 127.0.0.1:8000:8000 -v "$(pwd)/.env:/ap
 
 The server does not run as root. `--user` makes it use your own account, so that it can read `.env` and write in `data`. If an older version of the image created `data/mcp.db` as root, take it back first: `sudo chown -R "$(id -u):$(id -g)" data`.
 
+#### Docker without a `.env` file
+
+You can also give the settings with `-e`. `IMAP_HOST`, `SMTP_HOST` and `ENCRYPTION_KEY` are required: without them, the container stops at startup.
+
+Generate a key once, and keep it:
+
+```bash
+docker run --rm mcp-zimbra /app/.venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Then start the server with your own values:
+
+```bash
+docker run -p 127.0.0.1:8000:8000 -e IMAP_HOST=imap.mail.ovh.net -e SMTP_HOST=smtp.mail.ovh.net -e ENCRYPTION_KEY=your-generated-key -e DATABASE_PATH=data/mcp.db -v mcp-zimbra-data:/app/data mcp-zimbra
+```
+
+Each variable needs its own `-e`, before the name of the image. The `mcp-zimbra-data` volume keeps the sessions when you replace the container, as long as you use the same key. To [make the server reachable over HTTPS](#4-make-it-reachable-over-https), also add `BASE_URL` and `FASTMCP_HTTP_ALLOWED_HOSTS`:
+
+```bash
+-e BASE_URL=https://your-tunnel.trycloudflare.com -e 'FASTMCP_HTTP_ALLOWED_HOSTS=["your-tunnel.trycloudflare.com"]'
+```
+
 #### Behind a proxy with Docker
 
 Failed logins and registrations of assistants are limited per IP address. In a container, a proxy or tunnel running on the host is seen with the address of the Docker gateway, so all visitors would share one limit: 20 failed logins by anyone would block everyone for 15 minutes. Find the gateway address:
@@ -170,6 +192,7 @@ You can now ask: "Show me my last 5 emails."
 
 | Problem | What to check |
 |---|---|
+| The container stops with `Missing configuration` or `Invalid ENCRYPTION_KEY` | Give the three required settings, see [Docker without a `.env` file](#docker-without-a-env-file) |
 | `421 Misdirected Request` | `FASTMCP_HTTP_ALLOWED_HOSTS` must contain the hostname only, without `https://` |
 | The connector cannot connect | The server and the tunnel are running, `BASE_URL` matches the current tunnel address, and the connector URL ends with `/mcp` |
 | You have to sign in again after a restart | Set `DATABASE_PATH`, and keep the same `ENCRYPTION_KEY` |
