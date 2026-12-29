@@ -63,12 +63,14 @@ def get_content_charset(self: Message, failobj: Any = None) -> Any:
 
 def install() -> None:
     """Make imap_tools use them for the headers, the texts and the file names."""
+    replacements = {
+        "decode_header": decode_header,
+        "decode_value": decode_value,
+        "parse_email_addresses": parse_email_addresses,
+    }
     # Each module has its own reference to these functions: replace all of them
-    imap_tools.message.decode_header = decode_header
-    imap_tools.message.decode_value = decode_value
-    imap_tools.message.parse_email_addresses = parse_email_addresses
-    imap_tools.utils.decode_header = decode_header
-    imap_tools.utils.decode_value = decode_value
-    imap_tools.utils.parse_email_addresses = parse_email_addresses
+    for module in (imap_tools.message, imap_tools.utils):
+        for name, function in replacements.items():
+            setattr(module, name, function)
     # imap_tools calls this one on the messages of Python
     Message.get_content_charset = get_content_charset  # type: ignore[method-assign, assignment]
