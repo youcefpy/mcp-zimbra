@@ -1,6 +1,6 @@
 import asyncio
 from email.message import EmailMessage
-from email.utils import make_msgid
+from email.utils import formatdate, make_msgid
 
 from mcp_zimbra.common import EMAIL_PATTERN, _find_folder, _get_credentials
 from mcp_zimbra.config import IMAP_HOST
@@ -31,6 +31,7 @@ async def create_draft(to: str, subject: str, body: str) -> dict:
     message = EmailMessage()
     message["From"] = email_address
     message["To"] = to
+    message["Date"] = formatdate(localtime=True)
     message["Subject"] = subject
     message["Message-ID"] = make_msgid(domain=email_address.rpartition("@")[2])
     message.set_content(body)
