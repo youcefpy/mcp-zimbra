@@ -4,6 +4,7 @@ import logging
 import ssl
 import time
 from imaplib import IMAP4
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
@@ -26,6 +27,14 @@ ip_limiter = FailureLimiter(max_failures=20, window_seconds=15 * 60)
 # (rid, email, password) -> login in progress, or that has just succeeded
 attempts: dict[tuple[str, str, str], asyncio.Task[Response]] = {}
 KEEP_SUCCESS_SECONDS = 10
+
+# Exact hosts only: a lookalike such as claude.evil.example must not get a name
+ASSISTANT_NAMES = {
+    "claude.ai": "Claude",
+    "claude.com": "Claude",
+    "chatgpt.com": "ChatGPT",
+    "callback.mistral.ai": "Mistral",
+}
 
 
 LOGIN_CSS = """
@@ -74,8 +83,17 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--accent); ou
 """
 
 
+def _requester_name(redirect_uri: str) -> str:
+    """Name the assistant that asks for access, or show its host if it is unknown."""
+    host = urlsplit(redirect_uri).hostname
+    if host is None:
+        return redirect_uri
+    return ASSISTANT_NAMES.get(host, host)
+
+
 def _render_form(rid: str, redirect_uri: str, error: str = "") -> str:
     error_html = f'<p class="error" role="alert">{html.escape(error)}</p>' if error else ""
+    requester = _requester_name(redirect_uri)
     return f"""<!doctype html>
 <html lang="en"><head>
   <meta charset="utf-8">
@@ -86,7 +104,7 @@ def _render_form(rid: str, redirect_uri: str, error: str = "") -> str:
 <body><main>
   <h1>Connect your OVHcloud Zimbra mailbox</h1>
   <p class="note">This is an independent service, not affiliated with OVHcloud or Zimbra.</p>
-  <p class="requester">Access requested by: <strong>{html.escape(redirect_uri)}</strong></p>
+  <p class="requester">Access requested by: <strong>{html.escape(requester)}</strong></p>
   {error_html}
   <form method="post" action="/login">
     <input type="hidden" name="rid" value="{html.escape(rid)}">
