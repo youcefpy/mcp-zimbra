@@ -24,6 +24,10 @@ logger = logging.getLogger(__name__)
 send_limiter = SendLimiter(max_failures=20, window_seconds=3600)
 
 
+class SendingUncertain(RuntimeError):
+    """The connection was lost before the server said if it accepted the email."""
+
+
 def _save_to_sent(email_address: str, password: str, message: EmailMessage) -> None:
     with MailBox(IMAP_HOST, timeout=10).login(email_address, password) as mailbox:
         folder = _find_folder(mailbox, "\\Sent")
@@ -39,7 +43,17 @@ def _send(email_address: str, password: str, to: str, message: EmailMessage) -> 
             server.login(email_address, password)
             # The account is the envelope sender, even when From shows an alias
             # Only the confirmed recipient, whatever the headers of the message say
-            server.send_message(message, from_addr=email_address, to_addrs=[to])
+            try:
+                server.send_message(message, from_addr=email_address, to_addrs=[to])
+            except smtplib.SMTPServerDisconnected as error:
+                # A clear refusal is another error. Here the server may already have
+                # the whole email: sending it again could deliver it twice
+                logger.warning("Connection lost while sending an email: %s", error)
+                raise SendingUncertain(
+                    "The connection was lost during the sending: the email may have "
+                    "been sent, even if it is not in the Sent folder. Do not send it "
+                    "again until the user has checked with the recipient"
+                ) from error
             sent = True
     except OSError:  # includes all the errors of smtplib
         # The email is gone: an error on closing must not look like a failed
@@ -68,6 +82,8 @@ async def _send_within_limit(
     send_limiter.record_send(email_address.lower())
     try:
         await asyncio.to_thread(_send, email_address, password, to, message)
+    except SendingUncertain:
+        raise  # still counted: the email may be gone
     except Exception:
         send_limiter.cancel_send(email_address.lower())
         raise

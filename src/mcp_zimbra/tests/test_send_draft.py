@@ -228,6 +228,14 @@ def test_draft_is_kept_when_sending_fails(box):
     assert list(box.drafts) == ["7"]
 
 
+def test_draft_is_kept_when_it_may_be_sent(box):
+    box.add("7")
+    box.smtp.send_message.side_effect = smtplib.SMTPServerDisconnected("closed")
+    with pytest.raises(send_emails.SendingUncertain, match="may have been sent"):
+        run(draft_id="<1@example.com>")
+    assert list(box.drafts) == ["7"]
+
+
 def test_still_sent_when_the_draft_cannot_be_removed(box):
     box.add("7")
     box.move_error = OSError("imap down")

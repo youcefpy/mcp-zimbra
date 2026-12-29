@@ -1,5 +1,7 @@
 import asyncio
 import smtplib
+import socket
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -326,3 +328,73 @@ def test_still_sent_when_the_connection_closes_badly(smtp):
     closing.side_effect = smtplib.SMTPResponseException(421, b"Bye")
     assert run(make_ctx())["status"] == "sent"
     smtp.box.append.assert_called_once()
+
+
+@pytest.fixture
+def slow_or_broken_server(smtp):
+    """A small SMTP server, with the real smtplib, to choose how the sending ends."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    received = []
+
+    def serve(ending):
+        connection, _ = listener.accept()
+        with connection, connection.makefile("rwb", 0) as stream:
+            stream.write(b"220 ready\r\n")
+            while line := stream.readline():
+                command = line[:4].upper()
+                if command == b"EHLO":
+                    stream.write(b"250-test\r\n250 AUTH PLAIN\r\n")
+                elif command == b"AUTH":
+                    stream.write(b"235 ok\r\n")
+                elif command == b"DATA":
+                    stream.write(b"354 go on\r\n")
+                    while (text := stream.readline()) != b".\r\n":
+                        assert text
+                    received.append(ending)
+                    if ending == "closed":
+                        return
+                    if ending == "silent":
+                        stream.readline()  # until the client gives up
+                        return
+                    stream.write(ending)
+                elif command == b"QUIT":
+                    stream.write(b"221 bye\r\n")
+                else:
+                    stream.write(b"250 ok\r\n")
+
+    def connect(*args, **options):
+        return smtplib.SMTP("127.0.0.1", listener.getsockname()[1], timeout=0.5)
+
+    def start(ending):
+        smtp.cls.side_effect = connect
+        threading.Thread(target=serve, args=(ending,), daemon=True).start()
+        return received
+
+    yield start
+    listener.close()
+
+
+@pytest.mark.parametrize("ending", ["closed", "silent"])
+def test_an_email_that_may_be_sent_is_not_a_simple_failure(
+    smtp, slow_or_broken_server, ending
+):
+    received = slow_or_broken_server(ending)
+    with pytest.raises(send_emails.SendingUncertain, match="may have been sent"):
+        run(make_ctx())
+    assert received == [ending]
+    smtp.box.append.assert_not_called()  # nothing proves that it was sent
+    assert len(send_emails.send_limiter.failures[ACCOUNT[0].lower()]) == 1
+
+
+def test_an_email_refused_by_the_server_is_a_simple_failure(smtp, slow_or_broken_server):
+    slow_or_broken_server(b"554 refused\r\n")
+    with pytest.raises(smtplib.SMTPDataError):
+        run(make_ctx())
+    assert not send_emails.send_limiter.failures
+
+
+def test_a_connection_lost_before_the_sending_is_a_simple_failure(smtp):
+    smtp.server.login.side_effect = smtplib.SMTPServerDisconnected("closed")
+    with pytest.raises(smtplib.SMTPServerDisconnected):
+        run(make_ctx())
+    assert not send_emails.send_limiter.failures
