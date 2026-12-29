@@ -1,4 +1,4 @@
-"""One email with an unusable charset must not block the mailbox."""
+"""One email with an unusable charset or header must not block the mailbox."""
 import time
 from email.headerregistry import Address
 from unittest.mock import patch
@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 from imap_tools import MailMessage
 
+from mcp_zimbra.common import _question_delete_trash
 from mcp_zimbra.tools import read_emails, search_emails, send_drafts
 
 BAD = ["idna", "undefined", "punycode", "utf-8\0", "unknown-charset"]
@@ -71,3 +72,58 @@ def test_a_slow_charset_does_not_freeze_the_server():
     start = time.monotonic()
     assert MailMessage.from_bytes(raw).text
     assert time.monotonic() - start < 2
+
+
+INVALID_WORD = "=?utf-8?b?a?="  # this base64 cannot be decoded
+NESTED_GROUPS = "a:" * 3000  # Python reads the groups of addresses recursively
+HOSTILE_HEADERS = [
+    ("Subject", INVALID_WORD),
+    ("From", f"{INVALID_WORD} <a@example.com>"),
+    ("To", f"{INVALID_WORD} <a@example.com>"),
+    ("From", NESTED_GROUPS),
+    ("To", NESTED_GROUPS),
+]
+
+
+def message_with(name, value):
+    headers = {"From": "a@example.com", "To": "b@example.com", "Subject": "Hi"}
+    headers[name] = value
+    lines = "".join(f"{key}: {text}\r\n" for key, text in headers.items())
+    raw = f"{lines}\r\nplain".encode()
+    return MailMessage([(b"1 (UID 5 FLAGS () RFC822.SIZE 500", raw)])
+
+
+@pytest.mark.parametrize("name, value", HOSTILE_HEADERS)
+def test_a_hostile_header_does_not_block_the_tools(inbox, name, value):
+    inbox += [message("utf-8"), message_with(name, value), message("utf-8")]
+    assert len(search_emails.search_emails()) == 3
+    assert "Move 3 message(s)" in _question_delete_trash("INBOX", inbox, False)
+
+    inbox[:] = [message_with(name, value)]
+    assert read_emails.read_email("5")["body"] == "plain"
+
+
+def test_an_invalid_word_is_shown_as_it_is():
+    assert message_with("Subject", INVALID_WORD).subject == INVALID_WORD
+
+
+@pytest.mark.parametrize("name", ["From", "To", "Cc", "Reply-To"])
+def test_the_address_after_an_invalid_name_is_still_read(name):
+    email = message_with(name, f"{INVALID_WORD} <c@example.com>")
+    values = {
+        "From": (email.from_,), "To": email.to, "Cc": email.cc, "Reply-To": email.reply_to
+    }
+    assert values[name] == ("c@example.com",)
+
+
+@pytest.mark.parametrize("name", ["Cc", "Bcc"])
+def test_unreadable_recipients_are_not_seen_as_missing(name):
+    """send_draft refuses the drafts with a Cc or a Bcc: it must still see them."""
+    email = message_with(name, NESTED_GROUPS)
+    assert email.cc or email.bcc
+
+
+def test_a_null_character_in_the_charset_does_not_block_the_reading(inbox):
+    raw = b"Content-Type: text/plain; charset*=x%00y''utf-8\r\n\r\nplain"
+    inbox.append(MailMessage([(b"1 (UID 5 FLAGS () RFC822.SIZE 500", raw)]))
+    assert read_emails.read_email("5")["body"] == "plain"
