@@ -205,10 +205,10 @@ You can now ask: "Show me my last 5 emails."
 
 ## Security
 
-- Mailbox passwords and tokens are encrypted before they are stored. A session that is unused for 30 days is deleted. Without `DATABASE_PATH`, sessions stay in memory until the server stops.
+- Mailbox passwords and tokens are encrypted before they are stored. With `DATABASE_PATH`, a session that is unused for 30 days is deleted. Without it, sessions stay in memory until the server stops.
 - Whoever runs the server holds the encryption key. Only sign in to a server you trust.
 - Failed logins, login requests, sent emails and registrations of assistants are rate limited.
-- Removing the connector from an assistant may not tell this server. Ask the assistant to sign out first: this deletes your saved password. Otherwise it is deleted after 30 days without use.
+- Removing the connector from an assistant may not tell this server. Ask the assistant to sign out first: this deletes your saved password. Otherwise it is deleted after 30 days without use, or, without `DATABASE_PATH`, when the server stops.
 - If your mailbox refuses the saved password, for example after you changed it, the session is closed and you have to sign in again.
 - The certificates of the IMAP and SMTP servers are always verified, so that nobody on the network can take their place.
 - Only known OAuth redirect URIs are accepted.
