@@ -213,6 +213,33 @@ def test_resent_headers_cannot_change_the_recipient(box):
     assert not [name for name in message if name.lower().startswith("resent")]
 
 
+def test_draft_deleted_after_the_search_is_not_sent(box, monkeypatch):
+    box.add("7")
+    fetch = box.fetch
+
+    def fetch_after_deletion(criteria, **options):
+        if "UID" in str(criteria):  # the search is done: now the draft is read
+            box.drafts.clear()
+        return fetch(criteria, **options)
+
+    monkeypatch.setattr(box, "fetch", fetch_after_deletion)
+    ctx = make_ctx()
+    with pytest.raises(ValueError, match="nothing was sent"):
+        run(ctx, draft_id="<1@example.com>")
+    ctx.elicit.assert_not_called()
+    box.smtp.send_message.assert_not_called()
+
+
+@pytest.mark.parametrize("header", [b"", b"Message-ID: \r\n"])
+def test_draft_without_an_id_gets_one(box, header):
+    box.add("7", draft_id=None)
+    box.drafts["7"] = header + box.drafts["7"]
+    run(to="bob@example.com", subject="Hello")
+    message = box.smtp.send_message.call_args.args[0]
+    assert len(message.get_all("Message-ID")) == 1
+    assert re.fullmatch(r"<[^<>@\s]+@example\.com>", message["Message-ID"])
+
+
 def test_draft_is_kept_when_the_user_refuses(box):
     box.add("7")
     assert run(make_ctx("Cancel"), draft_id="<1@example.com>")["status"] == "cancelled"

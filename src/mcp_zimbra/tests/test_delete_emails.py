@@ -16,11 +16,11 @@ from mcp_zimbra.tools.delete_spams import delete_spams
 MODES = ["legacy", "auto"]  # both protocol eras ask for confirmation differently
 
 
-def message(uid, to="me@example.com"):
+def message(uid, to="me@example.com", sender="ads@shop.com"):
     return SimpleNamespace(
         uid=uid,
         subject="Promo",
-        from_="ads@shop.com",
+        from_=sender,
         to=(to,),
         date=datetime(2026, 12, 21, 10, 0),
     )
@@ -100,6 +100,19 @@ def test_spams_are_taken_from_the_junk_folder(box):
     run(delete_spams, {})
     assert call("Junk") in box.folder.set.call_args_list
     box.move.assert_called_once_with(["1", "2"], "Trash", uid_expunge=True)
+
+
+def test_spams_match_the_exact_sender_only(box):
+    """The server also finds the addresses that contain the one of the filter."""
+    box.fetch.return_value = [
+        message("1", sender="Ads@Shop.com"),
+        message("2", sender="not-ads@shop.com"),
+        message("3", sender="ads@shop.com.example.org"),
+    ]
+    result, questions = run(delete_spams, {"sender": "ads@shop.com"})
+    assert result["deleted"] == 1
+    assert "Move 1 message(s)" in questions[0]
+    box.move.assert_called_once_with(["1"], "Trash", uid_expunge=True)
 
 
 def test_nothing_found_asks_nothing(box):
