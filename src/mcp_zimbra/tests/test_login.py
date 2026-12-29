@@ -1,5 +1,6 @@
 import asyncio
 import os
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,6 +15,7 @@ from starlette.testclient import TestClient
 from mcp_zimbra import auth as auth_module
 from mcp_zimbra import login as login_module
 from mcp_zimbra.auth import ZimbraAuth
+from mcp_zimbra.common import EMAIL_PATTERN
 from mcp_zimbra.config import IMAP_HOST
 from mcp_zimbra.connection import MailBox
 from mcp_zimbra.crypto import decrypt
@@ -55,6 +57,20 @@ def get_code(provider, rid):
 def exchange(provider, client, value):
     code = asyncio.run(provider.load_authorization_code(client, value))
     return asyncio.run(provider.exchange_authorization_code(client, code))
+
+
+def test_the_length_of_an_email_address_is_limited():
+    domain = "@example.com"
+    longest = "a" * (254 - len(domain)) + domain
+    assert EMAIL_PATTERN.fullmatch(longest)
+    assert not EMAIL_PATTERN.fullmatch("a" + longest)
+
+
+def test_a_huge_email_address_does_not_freeze_the_server():
+    """Without the limit, the time grows with the square of the length."""
+    start = time.monotonic()
+    assert not EMAIL_PATTERN.fullmatch("x@" + "." * 10_000 + "@")
+    assert time.monotonic() - start < 1
 
 
 def test_init(provider):

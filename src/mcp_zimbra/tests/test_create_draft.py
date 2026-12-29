@@ -1,5 +1,7 @@
 import asyncio
 import email
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -52,6 +54,13 @@ def test_draft_content_and_flag(mailbox):
     assert message["Subject"] == "Hello"
     assert "Hi Bob" in message.get_payload(decode=True).decode()
     assert "\\Draft" in mailbox.box.append.call_args.kwargs["flag_set"]
+
+
+def test_draft_has_the_current_date(mailbox):
+    """Without it, the confirmations show the draft as written on 01/01/1900."""
+    create_draft("bob@example.com", "Hello", "Hi Bob")
+    date = parsedate_to_datetime(saved_message(mailbox)["Date"])
+    assert abs(datetime.now(UTC) - date) < timedelta(minutes=1)
 
 
 def test_nothing_is_sent(mailbox):
