@@ -4,6 +4,8 @@ import hashlib
 import inspect
 import logging
 import re
+import secrets
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from itertools import islice
@@ -29,6 +31,7 @@ from mcp_zimbra.config import (
     MAX_BATCH,
     MAX_SHOWN,
     PREVIEW_CHARS,
+    REQUEST_TTL_SECONDS,
 )
 from mcp_zimbra.connection import MailBox
 
@@ -219,6 +222,30 @@ def _question_delete_trash(folder: str, messages: list[Any], more: bool) -> str:
         lines.append(f"- and {len(messages) - MAX_SHOWN} more")
     return "\n".join(lines)
  
+
+# ticket -> (fingerprint, expired_at): questions that wait for an answer
+_pending_confirmations: dict[str, tuple[str, float]] = {}
+
+
+def _new_ticket(fingerprint: str) -> str:
+    """Remember what the user is asked to confirm, and forget the old questions."""
+    now = time.time()
+    for ticket, (_, expired_at) in list(_pending_confirmations.items()):
+        if expired_at < now:
+            del _pending_confirmations[ticket]
+    ticket = secrets.token_urlsafe(32)
+    _pending_confirmations[ticket] = (fingerprint, now + REQUEST_TTL_SECONDS)
+    return ticket
+
+
+def _use_ticket(ticket: str | None, fingerprint: str) -> bool:
+    """Tell if the answer is about this question. A ticket only works once.
+
+    Otherwise, a request sent again by the client could send an email twice.
+    """
+    expected, expired_at = _pending_confirmations.pop(ticket or "", ("", 0.0))
+    return expected == fingerprint and expired_at > time.time()
+
  
 async def _confirm(
     ctx: Context, question: str, fingerprint: str, accept: str
@@ -244,7 +271,7 @@ async def _confirm(
 
     answer = (ctx.input_responses or {}).get(CONFIRM_KEY)
     # An answer about something else than what is shown now: ask again
-    if answer is not None and ctx.request_state == fingerprint:
+    if answer is not None and _use_ticket(ctx.request_state, fingerprint):
         return (
             isinstance(answer, ElicitResult)
             and answer.action == "accept"
@@ -258,7 +285,7 @@ async def _confirm(
     params = ElicitRequestFormParams(message=question, requested_schema=schema)
     return InputRequiredResult(
         input_requests={CONFIRM_KEY: ElicitRequest(params=params)},
-        request_state=fingerprint,
+        request_state=_new_ticket(fingerprint),
     )
 
 

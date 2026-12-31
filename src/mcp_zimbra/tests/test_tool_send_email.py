@@ -241,6 +241,27 @@ def test_modern_email_changed_after_confirmation_is_confirmed_again(smtp):
     smtp.server.send_message.assert_not_called()
 
 
+def test_modern_confirmation_only_works_once(smtp):
+    first = run(make_ctx(version=LATEST_MODERN_VERSION))
+
+    def confirm():
+        return run(make_ctx(version=LATEST_MODERN_VERSION, responses=answer(),
+                            state=first.request_state))
+
+    assert confirm()["status"] == "sent"
+    assert isinstance(confirm(), InputRequiredResult)  # asks again
+    smtp.server.send_message.assert_called_once()
+
+
+def test_modern_expired_confirmation_is_asked_again(smtp, monkeypatch):
+    monkeypatch.setattr(common, "REQUEST_TTL_SECONDS", -1)
+    first = run(make_ctx(version=LATEST_MODERN_VERSION))
+    again = run(make_ctx(version=LATEST_MODERN_VERSION, responses=answer(),
+                         state=first.request_state))
+    assert isinstance(again, InputRequiredResult)
+    smtp.server.send_message.assert_not_called()
+
+
 
 @pytest.fixture(autouse=True)
 def fresh_send_limiter(monkeypatch):
