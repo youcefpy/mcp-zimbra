@@ -94,7 +94,7 @@ def test_registered_tools_keep_their_description_and_parameters():
             return {tool.name: tool for tool in await client.list_tools()}
 
     tools = asyncio.run(tools())
-    assert "sign_out" in tools and len(tools) == 11
+    assert "sign_out" in tools and len(tools) == 12
     assert set(tools["send_email"].input_schema["properties"]) == {"to", "subject", "body"}
     assert "ONE recipient" in tools["send_email"].description
 

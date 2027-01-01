@@ -12,6 +12,7 @@ from mcp_zimbra.tools import (
     delete_emails,
     delete_spams,
     delete_trash,
+    list_drafts,
     list_trash,
     read_emails,
     search_emails,
@@ -33,6 +34,7 @@ mcp.custom_route("/login", methods=["GET", "POST"])(login_page)
 mcp.tool(name="search_emails",annotations={"readOnlyHint": True},)(with_clear_login_errors(search_emails.search_emails))
 mcp.tool(name="read_email",annotations={"readOnlyHint":True})(with_clear_login_errors(read_emails.read_email))
 mcp.tool(name="list_trash",annotations={"readOnlyHint":True})(with_clear_login_errors(list_trash.list_trash))
+mcp.tool(name="list_drafts",annotations={"readOnlyHint":True})(with_clear_login_errors(list_drafts.list_drafts))
 mcp.tool(name="create_draft")(with_clear_login_errors(create_drafts.create_draft))
 mcp.tool(name="send_email")(with_clear_login_errors(send_emails.send_email))
 mcp.tool(name="send_draft")(with_clear_login_errors(send_drafts.send_draft))

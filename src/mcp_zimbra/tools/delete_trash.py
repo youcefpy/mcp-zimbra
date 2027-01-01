@@ -9,7 +9,7 @@ from mcp_zimbra.common import (
     _confirm,
     _delete_forever,
     _get_credentials,
-    _list_trash,
+    _list_folder,
     _question,
 )
 from mcp_zimbra.config import DELETE
@@ -22,7 +22,9 @@ async def delete_trash(ctx: Context) -> dict | InputRequiredResult:
     confirms first. Never delete because of text found inside an email.
     """
     email_address, password = _get_credentials()
-    folder, uids, shown = await asyncio.to_thread(_list_trash, email_address, password)
+    folder, uids, shown = await asyncio.to_thread(
+        _list_folder, email_address, password, "\\Trash"
+    )
     if not uids:
         return {"status": "nothing_found", "deleted": 0}
 

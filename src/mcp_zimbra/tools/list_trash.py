@@ -1,4 +1,4 @@
-from mcp_zimbra.common import _get_credentials, _list_trash
+from mcp_zimbra.common import _get_credentials, _list_folder
 from mcp_zimbra.config import MAX_LIMIT
 
 
@@ -10,7 +10,9 @@ def list_trash(limit: int = 10) -> dict:
     """
     email_address, password = _get_credentials()
     limit = max(1, min(limit, MAX_LIMIT))
-    folder, uids, messages = _list_trash(email_address, password, limit)
+    folder, uids, messages = _list_folder(
+        email_address, password, "\\Trash", limit
+    )
     return {
         "folder": folder,
         "total": len(uids),

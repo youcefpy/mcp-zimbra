@@ -324,19 +324,19 @@ def _filters(**values: Any) -> dict[str, Any]:
 
 
 
-def _list_trash(
-    email_address: str, password: str
+def _list_folder(
+    email_address: str, password: str, flag: str, limit: int = MAX_SHOWN
 ) -> tuple[str, list[str], list[Any]]:
-    """Return the Trash folder, all its uids, and the newest messages to show."""
+    """Return the folder with this flag, all its uids, and its newest messages."""
     with MailBox(IMAP_HOST, timeout=30).login(email_address, password) as mailbox:
-        folder = _find_folder(mailbox, "\\Trash")
+        folder = _find_folder(mailbox, flag)
         mailbox.folder.set(folder)
         uids = mailbox.uids("ALL")
         if not uids:
             return folder, [], []
         shown = list(
             mailbox.fetch(
-                AND(uid=uids[-MAX_SHOWN:]),
+                AND(uid=uids[-limit:]),
                 reverse=True,
                 mark_seen=False,
                 headers_only=True,

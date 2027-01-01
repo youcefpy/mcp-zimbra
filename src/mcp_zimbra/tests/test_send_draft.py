@@ -162,15 +162,55 @@ def test_draft_with_a_misleading_recipient_is_refused(box):
 
 
 def test_draft_edited_in_the_webmail_is_found_and_sent_as_it_is_now(box):
-    box.add("9", body="New text", draft_id="<new@webmail>", file=b"%PDF")
+    box.add("9", body="New text", draft_id="<new@webmail>")
     ctx = make_ctx()
     run(ctx, draft_id="<1@example.com>", to="bob@example.com", subject="Hello")
-    # question = ctx.elicit.call_args.args[0]
-    # assert "New text" in question and "cv.pdf (4 bytes)" in question
+    assert "New text" in ctx.elicit.call_args.args[0]
     message = box.smtp.send_message.call_args.args[0]
     assert "New text" in message.get_body().get_content()
-    [part] = message.iter_attachments()
-    assert part.get_content() == b"%PDF"
+
+
+def refused_for_its_attachments(box):
+    ctx = make_ctx()
+    with pytest.raises(ValueError, match="attachments or images are not supported"):
+        run(ctx, draft_id="<1@example.com>")
+    ctx.elicit.assert_not_called()
+    box.smtp.send_message.assert_not_called()
+    assert list(box.drafts) == ["7"]  # the draft stays where it is
+
+
+def test_draft_with_an_attachment_is_refused(box):
+    box.add("7", file=b"%PDF")
+    refused_for_its_attachments(box)
+
+
+def draft_with_part(headers):
+    return (
+        "From: me@example.com\r\nTo: bob@example.com\r\nSubject: Hello\r\n"
+        "Message-ID: <1@example.com>\r\nMIME-Version: 1.0\r\n"
+        "Content-Type: multipart/mixed; boundary=B\r\n\r\n"
+        "--B\r\nContent-Type: text/plain\r\n\r\nHi Bob\r\n"
+        f"--B\r\n{headers}\r\n\r\nhidden\r\n--B--\r\n"
+    ).encode()
+
+
+@pytest.mark.parametrize("headers", [
+    "Content-Type: application/octet-stream",
+    "Content-Type: text/calendar",
+    "Content-Type: text/csv",
+    "Content-Type: message/rfc822\r\n\r\nSubject: forwarded",
+    "Content-Type: image/png\r\nContent-ID: <logo>",
+    "Content-Type: text/plain; name=notes.txt",
+    "Content-Type: text/plain\r\nContent-Disposition: attachment",
+])
+def test_draft_with_a_part_that_is_not_shown_is_refused(box, headers):
+    box.drafts["7"] = draft_with_part(headers)
+    refused_for_its_attachments(box)
+
+
+def test_draft_with_a_text_and_an_html_version_is_sent(box):
+    box.drafts["7"] = draft_with_part("Content-Type: text/html")
+    assert run(draft_id="<1@example.com>")["status"] == "sent"
 
 
 def test_several_matches_send_nothing(box):
