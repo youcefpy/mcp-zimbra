@@ -22,6 +22,7 @@ You sign in with your own mailbox on a login page served by this server, so your
 |---|---|---|---|
 | `search_emails` | Searches the inbox and returns summaries. Without a filter, returns the latest emails. | `sender`, `text`, `since`, `limit` (default 10) | No |
 | `read_email` | Reads one email, without marking it as read. Long bodies are truncated, and only the start of a large email is downloaded, so some attachment names may be missing. | `uid` (from `search_emails`) | No |
+| `list_trash` | Lists the newest messages of the Trash, and how many it contains. Their content cannot be read. | `limit` (default 10) | No |
 | `create_draft` | Saves a draft in the Drafts folder. Nothing is sent. | `to`, `subject`, `body` | No |
 | `send_email` | Sends an email to one recipient. | `to`, `subject`, `body` | **Yes** |
 | `send_draft` | Sends an existing draft as it is now, including your changes and the sender chosen in the webmail, then moves the draft to the Trash. | `draft_id` (from `create_draft`), or `to` and `subject` | **Yes** |

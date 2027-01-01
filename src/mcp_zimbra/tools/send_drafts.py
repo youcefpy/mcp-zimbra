@@ -115,9 +115,9 @@ def _question(draft: Any, sender: Address) -> str:
             f"{_preview(html_text) or '(no text)'}\n\nPlain text version:\n\n"
         )
     question += _preview(body)
-    for file in draft.attachments:
-        name = " ".join(file.filename.split()) or "unnamed"
-        question += f"\n\nAttachment: {name} ({len(file.payload)} bytes)"
+    # for file in draft.attachments:
+    #     name = " ".join(file.filename.split()) or "unnamed"
+    #     question += f"\n\nAttachment: {name} ({len(file.payload)} bytes)"
     return question
 
 
