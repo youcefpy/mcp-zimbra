@@ -53,11 +53,20 @@ uv sync
 
 ### 2. Configure
 
-Generate an encryption key:
+Generate the `ENCRYPTION_KEY`. It must be a [Fernet](https://cryptography.io/en/latest/fernet/) key, not a password of your choice:
 
 ```bash
 uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
+
+Or from a Python terminal, opened with `uv run python`:
+
+```python
+>>> from cryptography.fernet import Fernet
+>>> Fernet.generate_key().decode()
+```
+
+Copy the result without the quotes. Keep this key secret, and do not change it: otherwise, users must sign in again.
 
 Copy `.env-example` to `.env` and replace the values. Never commit `.env`:
 
