@@ -7,8 +7,6 @@ from imaplib import IMAP4
 from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
-
-# from fastmcp import Client
 from imap_tools import ImapToolsError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, RedirectResponse, Response

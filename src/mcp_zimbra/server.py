@@ -50,12 +50,6 @@ mcp.tool(name="delete_emails")(with_clear_login_errors(delete_emails.delete_emai
 mcp.tool(name="delete_trash")(with_clear_login_errors(delete_trash.delete_trash))
 mcp.tool(name="sign_out")(sign_out.sign_out)
 
-# mcp.tool(name="list_emails",annotations={"readOnlyHint":True})(list_emails.list_emails)
-
-
-
-
-
 
 def main():
     from mcp_zimbra.login import auth

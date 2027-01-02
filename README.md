@@ -87,6 +87,7 @@ DATABASE_PATH=data/mcp.db
 | `BASE_URL` | Public address of the server, without `/mcp` or a trailing slash |
 | `DATABASE_PATH` | SQLite file that keeps the sessions after a restart. Without it, they stay in memory. |
 | `SERVER_HOST` | Optional. Address the server listens on: `127.0.0.1` by default, `0.0.0.0` in the Docker image. |
+| `LOG_LEVEL` | Optional. `DEBUG`, `INFO`, `WARNING` (default) or `ERROR`. Avoid `DEBUG` in production: it may log private data. |
 | `FASTMCP_HTTP_ALLOWED_HOSTS` | Public hostnames allowed to reach the server, needed behind a tunnel or proxy |
 | `ALLOWED_REDIRECT_URIS` | Optional. Extra OAuth redirect URIs, separated by commas, for other MCP clients. Claude and Mistral are always allowed. |
 | `MAX_REGISTRATIONS` | Optional. Registrations of assistants allowed per hour for each IP address, 20 by default. Increase it for a public server: an assistant can register all its users from the same address. |
