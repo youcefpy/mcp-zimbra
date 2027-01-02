@@ -4,7 +4,13 @@ import fastmcp
 from fastmcp import FastMCP
 
 from mcp_zimbra.common import with_clear_login_errors
-from mcp_zimbra.config import BASE_URL, LOOPBACK_HOSTS, SERVER_HOST, check_required
+from mcp_zimbra.config import (
+    BASE_URL,
+    LOG_LEVEL,
+    LOOPBACK_HOSTS,
+    SERVER_HOST,
+    check_required,
+)
 from mcp_zimbra.login import auth, login_page
 from mcp_zimbra.tools import (
     create_drafts,
@@ -22,7 +28,7 @@ from mcp_zimbra.tools import (
 )
 
 logging.basicConfig(
-    level=logging.ERROR,  # ERROR sera aussi affiché
+    level=LOG_LEVEL,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 

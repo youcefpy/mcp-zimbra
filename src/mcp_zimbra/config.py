@@ -29,6 +29,9 @@ SMTP_PORT = _env_int("SMTP_PORT", 465)
 SERVER_HOST = _env("SERVER_HOST", "127.0.0.1")
 BASE_URL = _env("BASE_URL", "http://localhost:8000")
 
+# Avoid DEBUG in production: the libraries may log private data
+LOG_LEVEL = _env("LOG_LEVEL", "WARNING").upper()
+
 REQUEST_TTL_SECONDS = _env_int("REQUEST_TTL_SECONDS", 300)
 MAX_BODY_CHARS = _env_int("MAX_BODY_CHARS", 10_000)
 MAX_DOWNLOAD_BYTES = _env_int("MAX_DOWNLOAD_BYTES", 1_000_000)
