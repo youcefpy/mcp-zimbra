@@ -353,6 +353,18 @@ def test_different_html_version_is_shown(html, warned):
     assert ("Other text" in question) is ("Other" in html)
 
 
+def test_link_address_is_shown_before_sending():
+    draft = SimpleNamespace(
+        text="See www.bank.example\n",
+        html='<p>See <a href="https://evil.example">www.bank.example</a></p>',
+        subject="Hello", to=("bob@example.com",), attachments=[],
+        obj=EmailMessage(), reply_to=(),
+    )
+    question = send_drafts._question(draft, Address(addr_spec=ME))
+    assert "WARNING" in question
+    assert "www.bank.example [https://evil.example]" in question
+
+
 @pytest.mark.parametrize("chosen, name, address", [
     ("Zo\u00e9 Martin <alias@example.com>", "Zo\u00e9 Martin", "alias@example.com"),
     ('"Martin, Bob" <me@example.com>', "Martin, Bob", ME),

@@ -75,6 +75,7 @@ class _TextExtractor(HTMLParser):
         "td": 3, "th": 3,
     }
     IN_A_CELL = 4  # the rank of any other tag
+    MAX_URL_CHARS = 200  # longer addresses would fill the text
 
     def __init__(self, keep_hidden: bool = False) -> None:
         super().__init__()
@@ -84,6 +85,7 @@ class _TextExtractor(HTMLParser):
         self._depth = 0  # how many tags with this name are open inside it
         self._open: Counter[str] = Counter()  # the open tables and lists
         self._open_before: Counter[str] = Counter()  # same, where the hidden tag is
+        self._link: tuple[str, int] | None = None  # address, and where its text starts
 
     def _separate(self, tag: str) -> None:
         """Keep blocks apart, but not inline tags: they can be inside a word."""
@@ -92,6 +94,18 @@ class _TextExtractor(HTMLParser):
         elif tag in self.CELLS:
             self.parts.append(" ")
 
+    def _end_link(self) -> None:
+        """Write the address of the link after its text, unless it is the same"""
+        if self._link is None:
+            return
+        url, start = self._link
+        self._link = None
+        text = "".join(self.parts[start:]).strip()
+        if text and text != url:
+            if len(url) > self.MAX_URL_CHARS:
+                url = url[: self.MAX_URL_CHARS] + "…"
+            self.parts.append(f" [{url}]")
+        
     def _ends_hidden_part(self, tag: str, closing: bool) -> bool:
         """Tell if this start or end tag also ends the tag that hides the text."""
         hidden = self._hidden_tag
@@ -121,6 +135,14 @@ class _TextExtractor(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._separate(tag)
+        if tag == "a":
+            self._end_link()  # a link also ends where the next one starts
+            # Like browsers, use the first href if there are several
+            href = next((value for name, value in attrs if name == "href"), None)
+            url = "".join((href or "").split())
+            if self._hidden_tag is None and url.lower().startswith(("http:", "https:", "//")):
+                self._link = (url, len(self.parts))
+               
         if tag == "table" or tag in self.LISTS:
             self._open[tag] += 1
         if self._ends_hidden_part(tag, closing=False):
@@ -140,11 +162,17 @@ class _TextExtractor(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         self._separate(tag)
+        if tag == "a":
+            self._end_link()
         if self._open[tag] > 0:
             self._open[tag] -= 1
         if self._ends_hidden_part(tag, closing=True):
             self._hidden_tag = None
-
+    
+    def close(self) -> None:
+        super().close()
+        self._end_link()  # the last link may never be closed
+    
     def handle_data(self, data: str) -> None:
         if self._hidden_tag is None:
             self.parts.append(data)

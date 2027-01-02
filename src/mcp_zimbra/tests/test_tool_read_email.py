@@ -191,6 +191,66 @@ def test_hidden_text_can_be_kept_to_show_it():
     assert "secret" in read_emails._html_to_text(HIDDEN, keep_hidden=True)
 
 
+@pytest.mark.parametrize(
+    "html, text",
+    [
+        ('See <a href="https://a.example/1">this <b>page</b></a> now',
+         "See this page [https://a.example/1] now"),
+        ('<a href="https://evil.example">www.bank.example</a>',
+         "www.bank.example [https://evil.example]"),
+        ('<a href=" https://a.example/\n1 ">page</a>', "page [https://a.example/1]"),
+        ('<a href="HTTPS://a.example">page</a>', "page [HTTPS://a.example]"),
+        # Browsers also accept these forms
+        ('<a href="//evil.example">bank</a>', "bank [//evil.example]"),
+        ('<a href="https:/evil.example">bank</a>', "bank [https:/evil.example]"),
+        ('<a href="https:evil.example">bank</a>', "bank [https:evil.example]"),
+        # Nothing to add: same text, no text, or not a web address
+        ('<a href="#top">Back to top</a>', "Back to top"),
+        ('<a href="tel:+33123456789">Call us</a>', "Call us"),
+        ('<a href="https://a.example"> https://a.example </a>', "https://a.example"),
+        ('<a href="https://a.example"><img src="x.png"></a>end', "end"),
+        ('<a href="mailto:bob@example.com">Bob</a>', "Bob"),
+        ('<a name="top">Top</a> <a href>empty</a>', "Top empty"),
+        # Links that are never closed
+        ('<a href="https://a.example">one', "one [https://a.example]"),
+        ('<a href="https://a.example">one<a href="https://b.example">two</a>',
+         "one [https://a.example]two [https://b.example]"),
+        # Browsers use the first address
+        ('<a href="https://evil.example" href="https://bank.example">bank</a>',
+         "bank [https://evil.example]"),
+    ],
+)
+def test_link_addresses_are_shown(html, text):
+    assert read_emails._html_to_text(html) == text
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        '<div hidden><a href="https://a.example">secret</a></div>Hi',
+        '<a hidden href="https://a.example">secret</a>Hi',
+    ],
+)
+def test_hidden_links_are_removed_unless_kept(html):
+    assert read_emails._html_to_text(html) == "Hi"
+    kept = read_emails._html_to_text(html, keep_hidden=True)
+    assert "secret [https://a.example]" in kept
+
+
+def test_long_link_address_is_cut():
+    limit = read_emails._TextExtractor.MAX_URL_CHARS
+    url = "https://a.example/".ljust(limit, "x")
+    assert read_emails._html_to_text(f'<a href="{url}">page</a>') == f"page [{url}]"
+    assert read_emails._html_to_text(f'<a href="{url}x">page</a>') == f"page [{url}…]"
+
+
+def test_read_email_gives_the_address_of_a_link(mailbox):
+    html = '<p>Your invoice: <a href="https://a.example/1">click here</a></p>'
+    mailbox.box.fetch.return_value = [make_message(text="", html=html)]
+    body = read_emails.read_email("42")["body"]
+    assert body == "Your invoice: click here [https://a.example/1]"
+
+
 def test_large_email_is_not_downloaded_whole(mailbox, monkeypatch):
     message = EmailMessage()
     message["From"], message["Subject"] = "alice@example.com", "Photos"
