@@ -83,6 +83,15 @@ def test_async_tools_and_smtp_refusals(session):
     assert session.token.access_token in session.provider.accounts
 
 
+def test_temporary_smtp_refusal_does_not_blame_the_password(session):
+    async def send():
+        raise smtplib.SMTPAuthenticationError(454, b"Temporary failure")
+
+    with pytest.raises(RuntimeError, match="nothing was sent; try again later"):
+        asyncio.run(common.with_clear_login_errors(send)())
+    assert session.token.access_token in session.provider.accounts
+
+
 def test_sign_out_deletes_the_password(session):
     assert sign_out() == {"status": "signed_out"}
     assert_only_the_other_session_is_left(session)

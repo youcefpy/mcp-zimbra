@@ -96,6 +96,11 @@ def _clear_login_errors() -> Iterator[None]:
             "Ask the user to reconnect this connector and sign in again"
         ) from error
     except SMTPAuthenticationError as error:
+        if 400 <= error.smtp_code < 500:  # temporary, such as 454 (RFC 4954)
+            raise RuntimeError(
+                "The mail server refuses logins for now, so nothing was sent; "
+                "try again later"
+            ) from error
         raise PermissionError(
             "The mail server refused the login, so nothing was sent. If the mailbox "
             "password changed, ask the user to reconnect this connector"
